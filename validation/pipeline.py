@@ -17,9 +17,8 @@ import time
 from typing import Optional
 
 from camera import Camera, create_camera
-from models import PalmDetectionModel, HandLandmarksModel, load_models
-from postprocess import (process_palm_detection, process_hand_landmarks,
-                         HandDetection, LD_LANDMARKS_NB)
+from models import HandLandmarksModel, load_models
+from postprocess import (process_hand_landmarks, LD_LANDMARKS_NB)
 from serializer import serialize_landmarks_jsonl, serialize_imu_jsonl
 from session import Session
 from visualizer import draw_landmarks, draw_status_panel, draw_controls_hint
@@ -41,7 +40,6 @@ class HandMotionPipeline:
         
         # Components
         self.camera: Optional[Camera] = None
-        self.palm_model: Optional[PalmDetectionModel] = None
         self.hand_model: Optional[HandLandmarksModel] = None
         self.session: Optional[Session] = None
         
@@ -64,8 +62,8 @@ class HandMotionPipeline:
         """
         # Load models
         try:
-            self.palm_model, self.hand_model = load_models(self.models_dir)
-            print("Models loaded successfully")
+            _, self.hand_model = load_models(self.models_dir)
+            print("Hand landmarks model loaded successfully")
         except Exception as e:
             print(f"Failed to load models: {e}")
             return False
@@ -143,6 +141,9 @@ class HandMotionPipeline:
         """
         Process a single frame through the pipeline.
         
+        Simplified approach: Run hand landmarks model directly on full frame
+        instead of using palm detection first.
+        
         Args:
             frame: BGR frame from camera
             
@@ -152,23 +153,9 @@ class HandMotionPipeline:
         # Convert BGR to RGB for model inference
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         
-        # Step 1: Palm detection
-        scores, boxes = self.palm_model.infer(rgb_frame)
-        detections = process_palm_detection(scores, boxes)
-        
-        # Step 2: Hand landmarks (for each detection)
-        landmarks = None
-        confidence = 0.0
-        
-        if detections:
-            # Use first detection (highest confidence)
-            detection = detections[0]
-            
-            # Crop hand region for landmarks model
-            # Note: In real implementation, would crop based on bbox
-            # For validation, use full frame
-            confidence, raw_landmarks, handedness = self.hand_model.infer(rgb_frame)
-            landmarks = process_hand_landmarks(confidence, raw_landmarks)
+        # Run hand landmarks model directly on full frame
+        confidence, raw_landmarks, handedness = self.hand_model.infer(rgb_frame)
+        landmarks = process_hand_landmarks(confidence, raw_landmarks)
         
         # Step 3: Visualization
         output_frame = frame.copy()

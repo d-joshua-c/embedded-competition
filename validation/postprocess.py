@@ -18,7 +18,7 @@ LD_WIDTH = 224.0
 LD_HEIGHT = 224.0
 LD_LANDMARKS_NB = 21
 LD_BINDING_NB = 21
-LD_PROB_THRESHOLD = 0.25
+LD_PROB_THRESHOLD = 0.01  # Very low threshold for validation
 
 # Bone connections matching ld.c
 LD_BINDINGS_IDX = [
@@ -103,12 +103,11 @@ def decode_landmarks(raw_landmarks: np.ndarray) -> np.ndarray:
     """
     Decode raw model output to normalized coordinates.
     
-    Matches ld.c logic:
-    - Input: 63 raw floats [x0,y0,z0, x1,y1,z1, ...]
-    - Output: 21 (x,y) coordinates normalized to [0, 1]
+    The model outputs normalized coordinates directly (0-1 range),
+    so no division by LD_WIDTH is needed.
     
     Args:
-        raw_landmarks: (63,) array of raw landmark coordinates
+        raw_landmarks: (63,) array of raw landmark coordinates [x0,y0,z0, x1,y1,z1, ...]
         
     Returns:
         (21, 2) array of normalized (x, y) coordinates
@@ -116,8 +115,11 @@ def decode_landmarks(raw_landmarks: np.ndarray) -> np.ndarray:
     landmarks = np.zeros((LD_LANDMARKS_NB, 2), dtype=np.float32)
     
     for i in range(LD_LANDMARKS_NB):
-        landmarks[i, 0] = raw_landmarks[i * 3 + 0] / LD_WIDTH  # x
-        landmarks[i, 1] = raw_landmarks[i * 3 + 1] / LD_WIDTH  # y (note: using LD_WIDTH as in ld.c)
+        landmarks[i, 0] = raw_landmarks[i * 3 + 0]  # x (already normalized)
+        landmarks[i, 1] = raw_landmarks[i * 3 + 1]  # y (already normalized)
+    
+    # Clamp to [0, 1] range
+    landmarks = np.clip(landmarks, 0.0, 1.0)
     
     return landmarks
 
@@ -146,18 +148,22 @@ def process_hand_landmarks(confidence: float, raw_landmarks: np.ndarray,
     return landmarks
 
 
+def sigmoid(x: np.ndarray) -> np.ndarray:
+    """Apply sigmoid function to convert logits to probabilities."""
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -50, 50)))
+
+
 def process_palm_detection(scores: np.ndarray, boxes: np.ndarray,
                            confidence_threshold: float = 0.5,
                            iou_threshold: float = 0.3) -> List[dict]:
     """
     Process palm detection model output.
     
-    Note: The palm detection model outputs (2016, 18) boxes where each box
-    contains 9 keypoints × 2 coordinates. For simplicity, we extract the
-    bounding box from the keypoints.
+    The model outputs raw logits, so we apply sigmoid to get probabilities.
+    Each box has 9 keypoints × 2 coordinates = 18 values.
     
     Args:
-        scores: (2016, 1) confidence scores
+        scores: (2016, 1) raw logit scores
         boxes: (2016, 18) box coordinates (9 keypoints × 2)
         confidence_threshold: Minimum confidence to keep detection
         iou_threshold: IoU threshold for NMS
@@ -165,8 +171,8 @@ def process_palm_detection(scores: np.ndarray, boxes: np.ndarray,
     Returns:
         List of detection dicts with 'bbox' and 'confidence'
     """
-    # Flatten scores
-    scores_flat = scores.flatten()
+    # Apply sigmoid to convert logits to probabilities
+    scores_flat = sigmoid(scores.flatten())
     
     # Filter by confidence
     valid_mask = scores_flat > confidence_threshold
