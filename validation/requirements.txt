@@ -1,0 +1,8 @@
+# TensorFlow (includes TFLite runtime)
+tensorflow>=2.14.0
+
+# Computer vision
+opencv-python>=4.8.0
+
+# Numerical computing
+numpy>=1.24.0
