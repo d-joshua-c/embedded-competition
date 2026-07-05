@@ -153,23 +153,53 @@ def sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(x, -50, 50)))
 
 
+# Anchors from pd_anchors.c - 2016 anchor points in normalized [0,1] coordinates
+_PD_ANCHORS = None  # Lazy loaded
+
+
+def _load_anchors() -> np.ndarray:
+    """Load anchor coordinates from pd_anchors.py."""
+    global _PD_ANCHORS
+    if _PD_ANCHORS is not None:
+        return _PD_ANCHORS
+    from pd_anchors import PD_ANCHORS
+    _PD_ANCHORS = np.array(PD_ANCHORS, dtype=np.float32)
+    return _PD_ANCHORS
+
+
+# Palm detection model constants (from postprocess_conf.h)
+PD_WIDTH = 192
+PD_HEIGHT = 192
+PD_NB_KEYPOINTS = 7  # 7 keypoints per detection
+PD_KEYPOINT_OFFSET = 4  # AI_PD_MODEL_PP_KEYPOINTS = 4
+
+
 def process_palm_detection(scores: np.ndarray, boxes: np.ndarray,
-                           confidence_threshold: float = 0.5,
+                           confidence_threshold: float = 0.3,
                            iou_threshold: float = 0.3) -> List[dict]:
     """
-    Process palm detection model output.
+    Process palm detection model output with anchor decoding.
     
-    The model outputs raw logits, so we apply sigmoid to get probabilities.
-    Each box has 9 keypoints × 2 coordinates = 18 values.
+    Matches STM32 pd_pp_decode() in pd_pp_model.c:
+    
+    Box structure (18 values per anchor, 7 keypoints):
+      [0]: x_center offset
+      [1]: y_center offset
+      [2]: width
+      [3]: height
+      [4..17]: 7 keypoints × (x, y) offsets
+    
+    Decoding:
+      normalized = (anchor * model_size + offset) / model_size
     
     Args:
         scores: (2016, 1) raw logit scores
-        boxes: (2016, 18) box coordinates (9 keypoints × 2)
+        boxes: (2016, 18) keypoint offsets relative to anchors
         confidence_threshold: Minimum confidence to keep detection
         iou_threshold: IoU threshold for NMS
         
     Returns:
-        List of detection dicts with 'bbox' and 'confidence'
+        List of detection dicts with 'bbox', 'confidence', 'center'
     """
     # Apply sigmoid to convert logits to probabilities
     scores_flat = sigmoid(scores.flatten())
@@ -178,33 +208,56 @@ def process_palm_detection(scores: np.ndarray, boxes: np.ndarray,
     valid_mask = scores_flat > confidence_threshold
     valid_scores = scores_flat[valid_mask]
     valid_boxes = boxes[valid_mask]
+    valid_indices = np.where(valid_mask)[0]
     
     if len(valid_scores) == 0:
         return []
     
-    # Convert keypoints to bounding boxes
-    # Each box has 9 keypoints × 2 coordinates = 18 values
-    # Reshape to (N, 9, 2) and get min/max
-    keypoints = valid_boxes.reshape(-1, 9, 2)
+    # Load anchors (shape: [2016, 2], normalized [0, 1])
+    anchors = _load_anchors()
     
-    bboxes = np.zeros((len(keypoints), 4))
-    for i in range(len(keypoints)):
-        x_min = keypoints[i, :, 0].min()
-        y_min = keypoints[i, :, 1].min()
-        x_max = keypoints[i, :, 0].max()
-        y_max = keypoints[i, :, 1].max()
-        bboxes[i] = [y_min, x_min, y_max, x_max]
+    n = len(valid_scores)
+    detections = []
+    
+    for i in range(n):
+        anchor_idx = valid_indices[i]
+        ax, ay = anchors[anchor_idx]  # anchor in [0, 1]
+        box = valid_boxes[i]          # 18 values
+        
+        # Decode center (matches pd_pp_model.c:107-108)
+        cx = (ax * PD_WIDTH + box[0]) / PD_WIDTH   # normalized x center
+        cy = (ay * PD_HEIGHT + box[1]) / PD_HEIGHT  # normalized y center
+        
+        # Decode width and height (matches pd_pp_model.c:109-110)
+        bw = box[2] / PD_WIDTH
+        bh = box[3] / PD_HEIGHT
+        
+        # Bounding box: [y1, x1, y2, x2] normalized
+        y1 = cy - bh / 2
+        x1 = cx - bw / 2
+        y2 = cy + bh / 2
+        x2 = cx + bw / 2
+        
+        # Decode keypoints (matches pd_pp_model.c:113-115)
+        keypoints = np.zeros((PD_NB_KEYPOINTS, 2), dtype=np.float32)
+        for j in range(PD_NB_KEYPOINTS):
+            kx = (ax * PD_WIDTH + box[PD_KEYPOINT_OFFSET + j * 2 + 0]) / PD_WIDTH
+            ky = (ay * PD_HEIGHT + box[PD_KEYPOINT_OFFSET + j * 2 + 1]) / PD_HEIGHT
+            keypoints[j, 0] = kx
+            keypoints[j, 1] = ky
+        
+        detections.append({
+            'bbox': np.array([y1, x1, y2, x2]),
+            'confidence': float(valid_scores[i]),
+            'center': np.array([cx, cy]),
+            'keypoints': keypoints
+        })
     
     # Apply NMS
-    selected_indices = non_max_suppression(bboxes, valid_scores, iou_threshold)
-    
-    # Create detections
-    detections = []
-    for idx in selected_indices:
-        detection = {
-            'bbox': bboxes[idx],
-            'confidence': float(valid_scores[idx])
-        }
-        detections.append(detection)
+    if len(detections) > 1:
+        boxes_np = np.array([d['bbox'] for d in detections])
+        scores_np = np.array([d['confidence'] for d in detections])
+        selected = non_max_suppression(boxes_np, scores_np, iou_threshold)
+        detections = [detections[i] for i in selected]
     
     return detections
