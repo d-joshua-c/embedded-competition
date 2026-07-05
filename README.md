@@ -6,6 +6,8 @@ This is a simple introduction to the embedded competition project. the target of
 
 ## topic
 
+A Better Embodied Intelligence Data Collector.
+
 ## computer vision
 
 The STM32N647 is purpose-built for edge AI vision. This section documents the hardware and software conditions for computer vision development on this board.
