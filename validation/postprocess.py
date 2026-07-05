@@ -103,11 +103,11 @@ def decode_landmarks(raw_landmarks: np.ndarray) -> np.ndarray:
     """
     Decode raw model output to normalized coordinates.
     
-    The model outputs normalized coordinates directly (0-1 range),
-    so no division by LD_WIDTH is needed.
+    The model outputs pixel coordinates in 0-224 range,
+    so we divide by LD_WIDTH (224) to normalize to 0-1.
     
     Args:
-        raw_landmarks: (63,) array of raw landmark coordinates [x0,y0,z0, x1,y1,z1, ...]
+        raw_landmarks: (63,) array of raw landmark coordinates in pixel space
         
     Returns:
         (21, 2) array of normalized (x, y) coordinates
@@ -115,8 +115,8 @@ def decode_landmarks(raw_landmarks: np.ndarray) -> np.ndarray:
     landmarks = np.zeros((LD_LANDMARKS_NB, 2), dtype=np.float32)
     
     for i in range(LD_LANDMARKS_NB):
-        landmarks[i, 0] = raw_landmarks[i * 3 + 0]  # x (already normalized)
-        landmarks[i, 1] = raw_landmarks[i * 3 + 1]  # y (already normalized)
+        landmarks[i, 0] = raw_landmarks[i * 3 + 0] / LD_WIDTH  # x normalized
+        landmarks[i, 1] = raw_landmarks[i * 3 + 1] / LD_WIDTH  # y normalized
     
     # Clamp to [0, 1] range
     landmarks = np.clip(landmarks, 0.0, 1.0)

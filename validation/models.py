@@ -105,7 +105,7 @@ class HandLandmarksModel:
         Returns:
             Tuple of (confidence, landmarks, handedness)
             - confidence: Detection confidence score
-            - landmarks: (63,) array of raw landmark coordinates [x0,y0,z0, x1,y1,z1, ...]
+            - landmarks: (63,) array of raw landmark coordinates in pixel space (0-224)
             - handedness: Handedness score (0=left, 1=right)
         """
         # Preprocess: resize to model input size
@@ -119,17 +119,17 @@ class HandLandmarksModel:
         self.interpreter.invoke()
         
         # Get outputs
-        # Output 0: handedness (1, 1)
-        # Output 1: landmarks (1, 63)
-        # Output 2: confidence (1, 1)
-        # Output 3: landmarks duplicate (1, 63)
+        # Output 0: handedness (1, 1) - 0=left, 1=right
+        # Output 1: landmarks normalized (1, 63) - small range, not useful
+        # Output 2: confidence (1, 1) - always 0?
+        # Output 3: landmarks pixel (1, 63) - raw coordinates in 0-224 range
         handedness = self.interpreter.get_tensor(self.output_details[0]['index'])
-        landmarks = self.interpreter.get_tensor(self.output_details[1]['index'])
+        landmarks_pixel = self.interpreter.get_tensor(self.output_details[3]['index'])
         confidence = self.interpreter.get_tensor(self.output_details[2]['index'])
         
         # Remove batch dimension
         handedness_score = float(handedness.squeeze())
-        landmarks_array = landmarks.squeeze()  # (63,)
+        landmarks_array = landmarks_pixel.squeeze()  # (63,) in pixel coordinates
         confidence_score = float(confidence.squeeze())
         
         return confidence_score, landmarks_array, handedness_score
