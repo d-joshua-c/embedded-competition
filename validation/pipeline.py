@@ -141,8 +141,10 @@ class HandMotionPipeline:
         """
         Process a single frame through the pipeline.
         
-        Simplified approach: Run hand landmarks model directly on full frame
-        instead of using palm detection first.
+        Two-stage approach:
+        1. Crop center region where hand is likely to be
+        2. Run hand landmarks on cropped region
+        3. Scale landmarks back to full frame
         
         Args:
             frame: BGR frame from camera
@@ -150,20 +152,42 @@ class HandMotionPipeline:
         Returns:
             Processed frame with visualizations
         """
+        h, w = frame.shape[:2]
+        
         # Convert BGR to RGB for model inference
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         
-        # Run hand landmarks model directly on full frame
-        confidence, raw_landmarks, handedness = self.hand_model.infer(rgb_frame)
+        # Crop center region (60% of frame)
+        crop_size = 0.6
+        crop_w = int(w * crop_size)
+        crop_h = int(h * crop_size)
+        x1 = (w - crop_w) // 2
+        y1 = (h - crop_h) // 2
+        x2 = x1 + crop_w
+        y2 = y1 + crop_h
+        
+        # Crop the center region
+        crop_frame = rgb_frame[y1:y2, x1:x2]
+        
+        # Run hand landmarks on cropped region
+        confidence, raw_landmarks, handedness = self.hand_model.infer(crop_frame)
         landmarks = process_hand_landmarks(confidence, raw_landmarks)
         
-        # Step 3: Visualization
+        # Scale landmarks back to full frame
+        if landmarks is not None:
+            # Scale from crop coordinates to full frame coordinates
+            scaled_landmarks = landmarks.copy()
+            scaled_landmarks[:, 0] = (landmarks[:, 0] * crop_w + x1) / w
+            scaled_landmarks[:, 1] = (landmarks[:, 1] * crop_h + y1) / h
+            landmarks = scaled_landmarks
+        
+        # Visualization
         output_frame = frame.copy()
         
         if landmarks is not None:
             output_frame = draw_landmarks(output_frame, landmarks, confidence)
             
-            # Step 4: Serialize if recording
+            # Serialize if recording
             if self.is_recording and self.session:
                 # Convert landmarks to list format
                 landmarks_list = [[float(landmarks[i, 0]), float(landmarks[i, 1]), 0.0]
