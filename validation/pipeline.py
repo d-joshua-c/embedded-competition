@@ -181,8 +181,9 @@ class HandMotionPipeline:
                 accel, gyro = self._generate_mock_imu()
                 imu_jsonl = serialize_imu_jsonl(accel, gyro)
                 self.session.write_imu(imu_jsonl)
-                
-                self.frame_count += 1
+            
+            # Always increment frame count when landmarks detected
+            self.frame_count += 1
         
         # Draw status panel
         duration = time.time() - self.start_time if self.is_recording else 0
