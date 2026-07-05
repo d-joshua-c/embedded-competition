@@ -27,6 +27,10 @@ def draw_landmarks(frame: np.ndarray, landmarks: np.ndarray,
     """
     Draw hand landmarks and skeleton on frame.
     
+    The hand landmarks model outputs coordinates relative to a cropped hand region.
+    For visualization on the full frame, we center the landmarks in the frame
+    and scale them to a reasonable size.
+    
     Args:
         frame: Input BGR frame (H, W, 3)
         landmarks: (21, 2) array of normalized coordinates [0, 1]
@@ -39,11 +43,34 @@ def draw_landmarks(frame: np.ndarray, landmarks: np.ndarray,
     output = frame.copy()
     h, w = output.shape[:2]
     
-    # Scale landmarks to frame dimensions
-    if scale:
-        points = (landmarks * np.array([w, h])).astype(np.int32)
+    # The model outputs coordinates in a small range around (0, 0)
+    # We need to center them in the frame and scale appropriately
+    
+    # Calculate bounding box of landmarks
+    x_min, y_min = landmarks.min(axis=0)
+    x_max, y_max = landmarks.max(axis=0)
+    
+    # Center of landmarks
+    center_x = (x_min + x_max) / 2
+    center_y = (y_min + y_max) / 2
+    
+    # Scale factor to make landmarks visible (about 30% of frame)
+    target_size = min(w, h) * 0.3
+    landmark_range = max(x_max - x_min, y_max - y_min)
+    if landmark_range > 0:
+        scale_factor = target_size / landmark_range
     else:
-        points = landmarks.astype(np.int32)
+        scale_factor = target_size * 10  # Default scale if no range
+    
+    # Transform landmarks to frame coordinates
+    # 1. Center around (0, 0)
+    # 2. Scale to desired size
+    # 3. Move to frame center
+    points = np.zeros_like(landmarks)
+    points[:, 0] = (landmarks[:, 0] - center_x) * scale_factor + w / 2
+    points[:, 1] = (landmarks[:, 1] - center_y) * scale_factor + h / 2
+    
+    points = points.astype(np.int32)
     
     # Draw bones (connections)
     for idx1, idx2 in LD_BINDINGS_IDX:
