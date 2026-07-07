@@ -76,10 +76,11 @@ def test_empty_buffer_stop():
 
 def test_start_recording_while_recording_no_op():
     rec = GestureRecorder()
+    rec.toggle_mode()  # DYNAMIC — preserves all frames through stop
     rec.start_recording()
     rec.feed_frame(make_frame())
-    rec.start_recording()
+    rec.start_recording()  # must be a no-op
     rec.feed_frame(make_frame())
     result = rec.stop_recording()
     assert result is not None
-    assert len(result) == 1
+    assert len(result) == 2  # both frames survive → guard worked
