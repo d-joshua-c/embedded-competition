@@ -10,14 +10,12 @@ from gesture_core.landmarks import (
     LandmarkFrame,
     frame_to_list,
     normalize_frame,
-    resample_sequence,
 )
 
-DEFAULT_TARGET_LEN = 32
+DEFAULT_MAX_FRAMES = 60
+DEFAULT_KEYPOINTS = [0, 4, 8, 12, 16]  # wrist + 4 fingertips
 
 logger = logging.getLogger(__name__)
-
-Point2D = Tuple[float, float]
 
 
 def _dot(a: List[float], b: List[float]) -> float:
@@ -43,11 +41,6 @@ def euclidean_distance(a: List[float], b: List[float]) -> float:
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
-def _normalize_sequence(sequence: Sequence[LandmarkFrame]) -> List[LandmarkFrame]:
-    """Apply normalize_frame to each frame in a sequence."""
-    return [normalize_frame(frame) for frame in sequence]
-
-
 def _dtw_distance(seq_a: List[List[float]], seq_b: List[List[float]]) -> float:
     """Classic DTW with Euclidean distance."""
     n = len(seq_a)
@@ -71,86 +64,45 @@ def _dtw_distance(seq_a: List[List[float]], seq_b: List[List[float]]) -> float:
     return prev[-1]
 
 
-def _extract_trajectory(
+def _extract_motion_vectors(
     sequence: Sequence[LandmarkFrame],
-) -> List[Point2D]:
-    """Extract the wrist (landmark 0) trajectory from a sequence.
+    keypoints: List[int],
+) -> List[List[float]]:
+    """Extract frame-to-frame (dx, dy) motion vectors for keypoints.
 
-    The wrist is a stable anchor point that roughly tracks the hand's
-    movement in the frame, making it a good motion signature for dynamic
-    gestures.
+    Each consecutive frame pair produces one vector of length 2*k
+    (dx and dy for each keypoint).
+
+    Returns empty list if sequence has fewer than 2 frames.
     """
-    from gesture_core.landmarks import NUM_LANDMARKS
-
-    return [
-        (frame[0][0], frame[0][1])
-        for frame in sequence
-        if len(frame) == NUM_LANDMARKS
-    ]
-
-
-def _normalize_trajectory(points: List[Point2D]) -> List[Point2D]:
-    """Normalize a 2D trajectory to be translation and scale invariant.
-
-    Steps:
-    1. Translate the first point to the origin.
-    2. Scale by the total path length so gestures of different sizes
-       become comparable.
-
-    If the trajectory has no length (the hand did not move), all points
-    collapse to the origin.
-    """
-    n = len(points)
+    n = len(sequence)
     if n < 2:
-        return [(0.0, 0.0)] * n
-
-    total_length = 0.0
+        return []
+    vectors: List[List[float]] = []
     for i in range(1, n):
-        dx = points[i][0] - points[i - 1][0]
-        dy = points[i][1] - points[i - 1][1]
-        total_length += math.sqrt(dx * dx + dy * dy)
-
-    if total_length < 1e-9:
-        return [(0.0, 0.0)] * n
-
-    first_x, first_y = points[0]
-    inv_scale = 1.0 / total_length
-    return [
-        ((x - first_x) * inv_scale, (y - first_y) * inv_scale)
-        for x, y in points
-    ]
+        prev = sequence[i - 1]
+        curr = sequence[i]
+        vec: List[float] = []
+        for k in keypoints:
+            vec.append(float(curr[k][0]) - float(prev[k][0]))
+            vec.append(float(curr[k][1]) - float(prev[k][1]))
+        vectors.append(vec)
+    return vectors
 
 
-def _resample_points(
-    points: List[Point2D],
-    target_count: int,
-) -> List[Point2D]:
-    """Linearly resample a 2D point sequence to *target_count* points."""
-    if len(points) == target_count:
-        return points[:]
-    if target_count == 1:
-        return [points[0]]
-    if len(points) < 2:
-        return [points[0]] * target_count
+def _cap_sequence(
+    sequence: List[List[float]],
+    max_frames: int,
+) -> List[List[float]]:
+    """Downsample to max_frames by dropping evenly. Never interpolate.
 
-    result: List[Point2D] = []
-    step = (len(points) - 1) / (target_count - 1)
-    for i in range(target_count):
-        pos = i * step
-        idx = int(pos)
-        frac = pos - idx
-        if idx >= len(points) - 1:
-            result.append(points[-1])
-        else:
-            x0, y0 = points[idx]
-            x1, y1 = points[idx + 1]
-            result.append((x0 + frac * (x1 - x0), y0 + frac * (y1 - y0)))
-    return result
-
-
-def _points_to_list(points: List[Point2D]) -> List[float]:
-    """Flatten a list of 2D points into [x0, y0, x1, y1, ...]."""
-    return [coord for x, y in points for coord in (x, y)]
+    If the sequence is shorter than max_frames, return it unchanged.
+    """
+    n = len(sequence)
+    if n <= max_frames:
+        return sequence
+    step = n / max_frames
+    return [sequence[int(i * step)] for i in range(max_frames)]
 
 
 class StaticRecognizer:
@@ -187,27 +139,53 @@ class StaticRecognizer:
 
 
 class DynamicRecognizer:
-    """Matches dynamic sequences using the wrist trajectory.
+    """Matches dynamic gesture sequences using motion-vector DTW.
 
-    Unlike the static recognizer, which looks at hand pose, the dynamic
-    recognizer captures the *motion pattern* of the hand over time. The
-    wrist trajectory is extracted, normalized (translation + scale invariant),
-    resampled to a fixed length, and compared with DTW.
+    Frame-to-frame (dx, dy) motion vectors are extracted for a small set
+    of keypoints (wrist + 4 fingertips by default). These are translation-
+    invariant and encode movement direction. Sequences longer than
+    max_frames are evenly downsampled (never interpolated). DTW distance
+    is normalized by max(len(a), len(b)) so the threshold is independent
+    of recording length.
+
+    Parameters
+    ----------
+    threshold : float
+        Maximum normalized DTW distance for a match.
+        Default 0.04 works for 5-keypoint (10-D) motion vectors.
+    max_frames : int
+        Maximum number of motion-vector frames. Longer sequences are
+        downsampled evenly.
+    keypoints : list of int, optional
+        Landmark indices to track. Default: [0, 4, 8, 12, 16].
     """
 
-    def __init__(self, threshold: float = 5.0, target_len: int = DEFAULT_TARGET_LEN):
-        self.templates: List[Tuple[str, List[float]]] = []
+    def __init__(
+        self,
+        threshold: float = 0.04,
+        max_frames: int = DEFAULT_MAX_FRAMES,
+        keypoints: Optional[List[int]] = None,
+    ):
+        self.templates: List[Tuple[str, List[List[float]]]] = []
         self.threshold = threshold
-        self.target_len = target_len
+        self.max_frames = max_frames
+        if keypoints is not None:
+            self.keypoints = list(keypoints)
+        else:
+            self.keypoints = list(DEFAULT_KEYPOINTS)
+        self.dim = len(self.keypoints) * 2
 
-    def _extract_features(self, sequence: Sequence[LandmarkFrame]) -> List[float]:
-        """Convert a sequence of frames into a flattened trajectory feature."""
-        trajectory = _extract_trajectory(sequence)
-        if len(trajectory) < 2:
-            raise ValueError("sequence must contain at least 2 valid frames")
-        normalized = _normalize_trajectory(trajectory)
-        resampled = _resample_points(normalized, self.target_len)
-        return _points_to_list(resampled)
+    def _extract_features(
+        self, sequence: Sequence[LandmarkFrame]
+    ) -> List[List[float]]:
+        """Convert landmark sequence to capped motion-vector sequence."""
+        motion = _extract_motion_vectors(sequence, self.keypoints)
+        if len(motion) == 0:
+            raise ValueError(
+                "sequence must contain at least 2 frames "
+                "with valid keypoints"
+            )
+        return _cap_sequence(motion, self.max_frames)
 
     def add_template(self, name: str, sequence: Sequence[LandmarkFrame]) -> None:
         if len(sequence) < 2:
@@ -223,22 +201,33 @@ class DynamicRecognizer:
         except (ValueError, IndexError):
             return None
 
-        # Reshape flat feature vectors into (target_len, 2) for DTW.
-        live_points = [live[i : i + 2] for i in range(0, len(live), 2)]
-        best_name = None
-        best_distance = float("inf")
-        for name, template in self.templates:
-            template_points = [template[i : i + 2] for i in range(0, len(template), 2)]
-            dist = _dtw_distance(live_points, template_points)
-            if dist < best_distance:
-                best_distance = dist
-                best_name = name
+        best_name: Optional[str] = None
+        best_dist = float("inf")
         logger.debug(
-            "Dynamic best distance: %.3f (threshold: %.3f)",
-            best_distance,
+            "Dynamic recognizing against %d template(s) — dim=%d, "
+            "threshold=%.3f, live_frames=%d",
+            len(self.templates),
+            self.dim,
             self.threshold,
+            len(live),
         )
-        if best_distance <= self.threshold:
+        for name, template in self.templates:
+            dist = _dtw_distance(live, template)
+            norm = dist / max(len(live), len(template))
+            logger.debug(
+                "  vs %-12s  raw=%8.3f  norm=%7.4f", name, dist, norm
+            )
+            if norm < best_dist:
+                best_dist = norm
+                best_name = name
+
+        logger.debug(
+            "Dynamic best norm-dist: %.4f (threshold: %.3f) → %s",
+            best_dist,
+            self.threshold,
+            best_name if best_dist <= self.threshold else None,
+        )
+        if best_dist <= self.threshold:
             return best_name
         return None
 

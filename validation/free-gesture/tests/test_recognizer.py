@@ -7,9 +7,12 @@ import math
 import pytest
 
 from gesture_core.recognizer import (
+    DEFAULT_KEYPOINTS,
     DynamicRecognizer,
     StaticRecognizer,
+    _cap_sequence,
     _dot,
+    _extract_motion_vectors,
     euclidean_distance,
 )
 
@@ -23,18 +26,6 @@ def make_frame(offset_x: float, offset_y: float) -> list:
     """Create a LandmarkFrame whose middle-MCP moves with the offset."""
     frame = [(0.0, 0.0, 0.0)] * 21
     frame[9] = (1.0 + offset_x, offset_y, 0.0)
-    return frame
-
-
-def make_motion_frame(wrist_x: float, wrist_y: float) -> list:
-    """Create a LandmarkFrame whose wrist is at (wrist_x, wrist_y).
-
-    The middle MCP is kept one unit to the right of the wrist so the hand
-    scale is non-zero, which keeps the static recognizer happy if the frame
-    is ever passed through normalize_frame.
-    """
-    frame = [(wrist_x, wrist_y, 0.0)] * 21
-    frame[9] = (wrist_x + 1.0, wrist_y, 0.0)
     return frame
 
 
@@ -70,99 +61,190 @@ def test_static_recognizer_clear():
     assert rec.recognize(make_frame(0.0, 0.0)) is None
 
 
-# ── DynamicRecognizer ───────────────────────────────────────────────────
+# ── Motion-sequence helpers for dynamic recognizer tests ────────────────
 
 
-def make_wave(start_x: float, start_y: float, scale: float = 1.0) -> list:
-    """Return a horizontal wave trajectory starting at (start_x, start_y)."""
-    return [
-        make_motion_frame(start_x, start_y),
-        make_motion_frame(start_x + 0.1 * scale, start_y + 0.05 * scale),
-        make_motion_frame(start_x + 0.3 * scale, start_y),
-        make_motion_frame(start_x + 0.5 * scale, start_y - 0.05 * scale),
-        make_motion_frame(start_x + 0.7 * scale, start_y),
-        make_motion_frame(start_x + 0.5 * scale, start_y + 0.05 * scale),
-        make_motion_frame(start_x + 0.3 * scale, start_y),
-        make_motion_frame(start_x + 0.1 * scale, start_y - 0.05 * scale),
-        make_motion_frame(start_x, start_y),
-    ]
+def make_motion_frame(keypoint_positions: dict) -> list:
+    """Create a 21-landmark frame with specified keypoint positions.
+
+    keypoint_positions: dict mapping landmark_index -> (x, y, z).
+    All unspecified landmarks are at (0, 0, 0).
+    """
+    frame = [(0.0, 0.0, 0.0)] * 21
+    for idx, (x, y, z) in keypoint_positions.items():
+        frame[idx] = (x, y, z)
+    return frame
 
 
-def make_circle(start_x: float, start_y: float, radius: float = 0.2) -> list:
-    """Return a circular trajectory around (start_x, start_y)."""
-    frames = []
-    for t in [i * math.pi / 4 for i in range(9)]:
-        x = start_x + radius * math.cos(t)
-        y = start_y + radius * math.sin(t)
-        frames.append(make_motion_frame(x, y))
-    return frames
+def make_swipe_right_frame(i: int, n_frames: int, y_base: float = 0.5) -> list:
+    """Create frame i of an n-frame rightward swipe at y_base.
+
+    Wrist moves from x=0 to x=1. Fingertips trail slightly.
+    """
+    x = i / (n_frames - 1) if n_frames > 1 else 0.0
+    return make_motion_frame({
+        0:  (x,       y_base,       0.0),   # wrist
+        4:  (x + 0.03, y_base - 0.12, 0.0),  # thumb tip
+        8:  (x + 0.04, y_base - 0.18, 0.0),  # index tip
+        12: (x + 0.04, y_base - 0.17, 0.0),  # middle tip
+        16: (x + 0.03, y_base - 0.15, 0.0),  # ring tip
+    })
 
 
-def make_static_sequence(start_x: float, start_y: float) -> list:
-    """Return a sequence with no wrist motion."""
-    return [make_motion_frame(start_x, start_y)] * 9
+def make_swipe_right(n_frames: int = 20, y_base: float = 0.5) -> list:
+    """Full sequence of frames for a rightward swipe."""
+    return [make_swipe_right_frame(i, n_frames, y_base) for i in range(n_frames)]
+
+
+def make_swipe_up_frame(i: int, n_frames: int, x_base: float = 0.5) -> list:
+    """Frame i of an n-frame upward swipe at x_base."""
+    y = 1.0 - i / (n_frames - 1) if n_frames > 1 else 0.0
+    return make_motion_frame({
+        0:  (x_base,       y,       0.0),
+        4:  (x_base + 0.03, y - 0.12, 0.0),
+        8:  (x_base + 0.04, y - 0.18, 0.0),
+        12: (x_base + 0.04, y - 0.17, 0.0),
+        16: (x_base + 0.03, y - 0.15, 0.0),
+    })
+
+
+def make_swipe_up(n_frames: int = 20, x_base: float = 0.5) -> list:
+    """Full sequence of frames for an upward swipe."""
+    return [make_swipe_up_frame(i, n_frames, x_base) for i in range(n_frames)]
+
+
+def make_circle_frame(i: int, n_frames: int, cx: float = 0.5, cy: float = 0.5,
+                      radius: float = 0.2) -> list:
+    """Frame i of an n-frame circular motion."""
+    angle = 2 * math.pi * i / n_frames
+    x = cx + radius * math.cos(angle)
+    y = cy + radius * math.sin(angle)
+    return make_motion_frame({
+        0:  (x,        y,        0.0),
+        4:  (x + 0.03, y - 0.12, 0.0),
+        8:  (x + 0.04, y - 0.18, 0.0),
+        12: (x + 0.04, y - 0.17, 0.0),
+        16: (x + 0.03, y - 0.15, 0.0),
+    })
+
+
+def make_circle(n_frames: int = 30, cx: float = 0.5, cy: float = 0.5,
+                radius: float = 0.2) -> list:
+    """Full sequence of frames for a circular motion."""
+    return [make_circle_frame(i, n_frames, cx, cy, radius)
+            for i in range(n_frames)]
+
+
+# ── DynamicRecognizer tests (motion-vector based) ───────────────────────
 
 
 def test_dynamic_recognizer_self_match():
-    rec = DynamicRecognizer(threshold=1.0)
-    seq = make_wave(0.3, 0.5)
-    rec.add_template("wave", seq)
-    assert rec.recognize(seq) == "wave"
+    """Self-match should always succeed with norm-dist ≈ 0."""
+    rec = DynamicRecognizer(threshold=0.04)
+    seq = make_swipe_right(20)
+    rec.add_template("swipe_right", seq)
+    assert rec.recognize(seq) == "swipe_right"
 
 
-def test_dynamic_recognizer_different_trajectory_no_match():
-    """A wave template should not match a circle or static sequence."""
-    rec = DynamicRecognizer(threshold=0.5)
-    rec.add_template("wave", make_wave(0.3, 0.5))
-    assert rec.recognize(make_circle(0.3, 0.5)) is None
-    assert rec.recognize(make_static_sequence(0.3, 0.5)) is None
+def test_dynamic_recognizer_no_match():
+    """Different motions should not match."""
+    rec = DynamicRecognizer(threshold=0.04)
+    rec.add_template("swipe_right", make_swipe_right(20))
+    assert rec.recognize(make_swipe_up(20)) is None
 
 
-def test_dynamic_recognizer_scale_invariant():
-    """The same motion pattern should match at different scales/positions."""
-    rec = DynamicRecognizer(threshold=1.0)
-    rec.add_template("wave", make_wave(0.3, 0.5, scale=1.0))
-    # Same wave but larger and in a different location
-    assert rec.recognize(make_wave(0.6, 0.7, scale=2.0)) == "wave"
+def test_dynamic_recognizer_speed_invariant():
+    """Faster version of the same motion should DTW-align and match."""
+    rec = DynamicRecognizer(threshold=0.04)
+    rec.add_template("swipe_right", make_swipe_right(20))
+    # 16 frames = roughly 25% faster (motion vectors still similar norm)
+    assert rec.recognize(make_swipe_right(16)) == "swipe_right"
+
+
+def test_dynamic_recognizer_position_invariant():
+    """Same motion at different screen position should match (dx/dy unchanged)."""
+    rec = DynamicRecognizer(threshold=0.04)
+    rec.add_template("swipe_right", make_swipe_right(20, y_base=0.3))
+    assert rec.recognize(make_swipe_right(20, y_base=0.8)) == "swipe_right"
 
 
 def test_dynamic_recognizer_selects_best_template():
-    rec = DynamicRecognizer(threshold=1.0)
-    wave = make_wave(0.3, 0.5)
-    circle = make_circle(0.3, 0.5)
-    rec.add_template("wave", wave)
-    rec.add_template("circle", circle)
-    assert rec.recognize(wave) == "wave"
-    assert rec.recognize(circle) == "circle"
+    """Multiple templates: should pick the closest, not any match."""
+    rec = DynamicRecognizer(threshold=0.04)
+    rec.add_template("swipe_right", make_swipe_right(20))
+    rec.add_template("swipe_up", make_swipe_up(20))
+    assert rec.recognize(make_swipe_right(20)) == "swipe_right"
+    assert rec.recognize(make_swipe_up(20)) == "swipe_up"
 
 
-def test_dynamic_recognizer_short_sequence_returns_none():
+def test_dynamic_recognizer_circle():
+    """Circular motion should self-match."""
+    rec = DynamicRecognizer(threshold=0.04)
+    seq = make_circle(30)
+    rec.add_template("circle", seq)
+    assert rec.recognize(seq) == "circle"
+
+
+def test_dynamic_recognizer_rejects_short_sequence():
+    """Sequences shorter than 2 frames should return None."""
     rec = DynamicRecognizer()
-    rec.add_template("wave", make_wave(0.3, 0.5))
-    assert rec.recognize([make_motion_frame(0.3, 0.5)]) is None
+    assert rec.recognize([make_motion_frame({0: (0.0, 0.0, 0.0)})]) is None
+
+
+def test_dynamic_recognizer_add_template_rejects_short():
+    """Templates shorter than 2 frames should raise."""
+    rec = DynamicRecognizer()
+    with pytest.raises(ValueError):
+        rec.add_template("bad", [make_motion_frame({0: (0.0, 0.0, 0.0)})])
 
 
 def test_dynamic_recognizer_clear():
-    rec = DynamicRecognizer()
-    seq = make_wave(0.3, 0.5)
-    rec.add_template("wave", seq)
+    """Clear should remove all templates."""
+    rec = DynamicRecognizer(threshold=0.04)
+    seq = make_swipe_right(20)
+    rec.add_template("swipe", seq)
     rec.clear()
     assert rec.recognize(seq) is None
 
 
-def test_dynamic_add_template_rejects_short_sequence():
-    rec = DynamicRecognizer()
-    with pytest.raises(ValueError):
-        rec.add_template("wave", [make_motion_frame(0.0, 0.0)])
+def test_motion_vectors_shape():
+    """Motion vectors should have the right shape: (N-1) × 2K."""
+    seq = make_swipe_right(5)
+    vectors = _extract_motion_vectors(seq, DEFAULT_KEYPOINTS)
+    assert len(vectors) == 4  # 5 frames → 4 motion vectors
+    assert len(vectors[0]) == 10  # 5 keypoints × 2
+    # All motion-in-x should be positive (rightward swipe)
+    for i in range(4):
+        assert vectors[i][0] > 0  # wrist dx
 
 
-def test_dynamic_recognize_wrong_length_frame_returns_none():
-    rec = DynamicRecognizer(threshold=10.0)
-    seq = make_wave(0.3, 0.5)
-    rec.add_template("wave", seq)
-    # A frame with too few landmarks cannot be a valid wrist reading
-    bad_seq = [(0.0, 0.0, 0.0)] * 15
-    assert rec.recognize([bad_seq, bad_seq]) is None
+def test_cap_sequence_noop():
+    """When under max_frames, sequence is unchanged."""
+    seq = [[float(i)] for i in range(10)]
+    capped = _cap_sequence(seq, 60)
+    assert len(capped) == 10
+    assert capped == seq
+
+
+def test_cap_sequence_drops():
+    """When over max_frames, frames are dropped evenly."""
+    seq = [[float(i)] for i in range(100)]
+    capped = _cap_sequence(seq, 20)
+    assert len(capped) == 20
+    # First and last should be preserved
+    assert capped[0][0] == 0.0
+    # last is around 99 (depending on rounding)
+    assert capped[-1][0] >= 95.0
+
+
+def test_cap_sequence_no_interpolation():
+    """Under-cap should never create new frames."""
+    seq = [[float(i)] for i in range(5)]
+    capped = _cap_sequence(seq, 60)
+    assert len(capped) == 5
+    # All values should be preserved exactly (not interpolated)
+    for i, row in enumerate(capped):
+        assert row[0] == float(i)
 
 
 # ── Shared helpers ───────────────────────────────────────────────────────
