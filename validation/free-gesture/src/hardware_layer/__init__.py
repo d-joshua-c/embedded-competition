@@ -1,0 +1,1 @@
+"""Hardware abstraction layer: camera, display, and platform interfaces."""

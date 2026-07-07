@@ -1,0 +1,1 @@
+"""Gesture recognition core: hand landmarks → static/dynamic gesture classification."""

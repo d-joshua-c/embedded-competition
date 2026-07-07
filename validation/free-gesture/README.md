@@ -5,9 +5,10 @@ porting to STM32N647 (Neural-ART 14 NPU).
 
 ## Overview
 
-This project captures hand landmarks via camera, records labeled gesture sequences,
-trains a lightweight gesture classifier (LSTM or GRU), and exports recognition logic
-for embedded deployment.
+This project captures hand landmarks via camera, records labeled gesture templates,
+and recognizes gestures using **cosine similarity for static postures** and
+**Dynamic Time Warping (DTW) for dynamic gestures** — no neural classifier
+training involved. Recognition logic is designed for embedded deployment.
 
 ## Project Structure
 
