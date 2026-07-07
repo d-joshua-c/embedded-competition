@@ -3,14 +3,28 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Tuple
+
+logger = logging.getLogger(__name__)
 
 from gesture_core.landmarks import LandmarkFrame, frame_from_list, frame_to_list
 
 
 Template = Tuple[str, str, List[LandmarkFrame]]  # (name, mode, frames)
+
+_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _validate_name(name: str) -> None:
+    if not isinstance(name, str) or not _NAME_RE.match(name):
+        raise ValueError(
+            f"invalid template name: {name!r}; "
+            "use 1-64 letters, digits, underscores, or hyphens"
+        )
 
 
 def save_template(
@@ -30,6 +44,9 @@ def save_template(
     Returns:
         Path to the written JSON file.
     """
+    _validate_name(name)
+    if mode not in {"static", "dynamic"}:
+        raise ValueError(f"invalid mode: {mode!r}; must be 'static' or 'dynamic'")
     path = Path(templates_dir) / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {
@@ -63,15 +80,16 @@ def load_all_templates(templates_dir: str) -> List[Template]:
     for file_path in sorted(path.glob("*.json")):
         try:
             templates.append(load_template(file_path))
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            print(f"Warning: failed to load template {file_path}: {e}")
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+            logger.warning("Failed to load template %s: %s", file_path, e)
     return templates
 
 
 def delete_template(name: str, templates_dir: str) -> bool:
     """Delete a template file. Returns True if it existed."""
+    _validate_name(name)
     path = Path(templates_dir) / f"{name}.json"
-    if path.exists():
+    if path.is_file():
         path.unlink()
         return True
     return False
