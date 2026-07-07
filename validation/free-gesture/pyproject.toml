@@ -1,0 +1,16 @@
+[project]
+name = "free-gesture"
+version = "0.1.0"
+description = "MacBook validation for hand gesture recording and recognition"
+requires-python = ">=3.13"
+dependencies = [
+    "tensorflow>=2.19.0",
+    "opencv-python>=4.11.0",
+    "numpy>=2.2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.4.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
