@@ -83,3 +83,16 @@ def test_logging_trigger_uses_logger(caplog):
     with caplog.at_level(logging.INFO, logger="test_trigger"):
         trig.on_static_state("open", True)
     assert "[STATIC] open active" in caplog.text
+
+
+def test_logging_trigger_direct_transition(caplog):
+    trig = LoggingTrigger()
+    with caplog.at_level(logging.INFO):
+        trig.on_static_state("open", True)
+        trig.on_static_state("fist", True)
+    messages = [r.message for r in caplog.records]
+    assert messages == [
+        "[STATIC] open active",
+        "[STATIC] open inactive",
+        "[STATIC] fist active",
+    ]
