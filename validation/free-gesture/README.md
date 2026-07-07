@@ -22,7 +22,7 @@ uv run python src/main.py
 | `s` | Toggle static / dynamic mode |
 | `t` | Toggle record / recognize phase |
 | `space` | Start / stop recording |
-| `r` | Delete most recently recorded template (manual file delete) |
+| `r` | Show reminder to delete templates manually in `data/templates/` |
 | `q` | Quit |
 
 ## Templates

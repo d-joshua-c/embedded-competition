@@ -20,13 +20,14 @@ from pipeline import GesturePipeline
 from simulator import draw_landmarks, draw_status, prompt_name
 
 
-TEMPLATES_DIR = Path(__file__).parent / "data" / "templates"
+TEMPLATES_DIR = Path(__file__).parent.parent / "data" / "templates"
+MODELS_DIR = Path(__file__).parent.parent / "models"
 
 
 def main() -> None:
     """Main loop: open camera, load models, run the gesture pipeline."""
     print("Loading models...")
-    palm_model, hand_model = load_models("models")
+    palm_model, hand_model = load_models(str(MODELS_DIR))
     print("Models loaded.")
 
     static_recognizer = StaticRecognizer(threshold=0.85)
@@ -84,9 +85,7 @@ def main() -> None:
             if landmarks is not None:
                 display = draw_landmarks(display, landmarks)
 
-            if message and time.time() < message_until:
-                pass
-            else:
+            if not (message and time.time() < message_until):
                 message = None
 
             display = draw_status(

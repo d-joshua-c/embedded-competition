@@ -13,7 +13,12 @@ import numpy as np
 
 from gesture_core.landmarks import LandmarkFrame
 from gesture_core.recognizer import DynamicRecognizer, StaticRecognizer
-from gesture_core.recorder import GestureMode, GestureRecorder, RecorderPhase
+from gesture_core.recorder import (
+    GestureMode,
+    GestureRecorder,
+    RecorderPhase,
+    RecorderState,
+)
 from gesture_core.trigger import TriggerInterface
 from hardware_layer.models import HandLandmarksModel, PalmDetectionModel
 from pipeline import GesturePipeline
@@ -139,7 +144,7 @@ def test_start_stop_recording() -> None:
     pipe = _make_pipeline()
 
     pipe.start_recording()
-    assert pipe.recorder.state.name == "RECORDING"
+    assert pipe.recorder.state == RecorderState.RECORDING
 
     # Feed a frame via process (won't buffer because detect_landmarks returns None)
     pipe.detect_landmarks = MagicMock(return_value=None)  # type: ignore[method-assign]
@@ -158,7 +163,7 @@ def test_start_stop_recording() -> None:
     assert frames is not None
     assert len(frames) == 1
     assert frames[0] == frame  # value equality (stop_recording copies the buffer)
-    assert pipe.recorder.state.name == "IDLE"
+    assert pipe.recorder.state == RecorderState.IDLE
 
 
 def test_update_tracking_roi() -> None:
