@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from gesture_core.recognizer import DynamicRecognizer, StaticRecognizer
+import pytest
+
+from gesture_core.recognizer import DynamicRecognizer, StaticRecognizer, _dot, euclidean_distance
 
 # Landmark 0 = wrist, landmark 9 = middle finger MCP.
 # normalize_frame requires non-zero wrist-to-MCP distance, so we keep
@@ -60,17 +62,18 @@ def test_dynamic_recognizer_self_match():
 
 
 def test_dynamic_recognizer_no_match():
-    """A different trajectory should not match with a tight threshold."""
-    rec = DynamicRecognizer(threshold=0.1)
+    """A different trajectory should not match when distance exceeds threshold."""
+    rec = DynamicRecognizer(threshold=0.5)
     template_seq = [
         make_frame(0.0, 0.0),
         make_frame(1.0, 1.0),
         make_frame(2.0, 2.0),
     ]
+    # Offset by +10 so DTW distance exceeds the threshold of 0.5
     different_seq = [
         make_frame(10.0, 10.0),
+        make_frame(11.0, 11.0),
         make_frame(12.0, 12.0),
-        make_frame(14.0, 14.0),
     ]
     rec.add_template("wave", template_seq)
     assert rec.recognize(different_seq) is None
@@ -88,3 +91,46 @@ def test_dynamic_recognizer_clear():
     rec.add_template("wave", seq)
     rec.clear()
     assert rec.recognize(seq) is None
+
+
+def test_static_recognize_degenerate_frame_returns_none():
+    rec = StaticRecognizer(threshold=0.85)
+    frame = [(0.0, 0.0, 0.0)] * 21
+    rec.add_template("a", make_frame(0.0, 0.0))
+    assert rec.recognize(frame) is None
+
+
+def test_dynamic_recognize_degenerate_sequence_returns_none():
+    rec = DynamicRecognizer(threshold=10.0)
+    rec.add_template("wave", [make_frame(0.0, 0.0), make_frame(1.0, 1.0)])
+    # Query has wrist and MCP coincident => normalize_frame raises ValueError
+    degenerate = [(0.0, 0.0, 0.0)] * 21
+    assert rec.recognize([degenerate, degenerate]) is None
+
+
+def test_dynamic_add_template_rejects_short_sequence():
+    rec = DynamicRecognizer()
+    with pytest.raises(ValueError):
+        rec.add_template("wave", [make_frame(0.0, 0.0)])
+
+
+def test_static_recognize_no_templates_returns_none():
+    rec = StaticRecognizer(threshold=0.85)
+    assert rec.recognize(make_frame(0.0, 0.0)) is None
+
+
+def test_dynamic_recognize_selects_best_template():
+    rec = DynamicRecognizer(threshold=10.0)
+    wave = [make_frame(0.0, 0.0), make_frame(1.0, 1.0), make_frame(2.0, 2.0)]
+    circle = [make_frame(0.0, 0.0), make_frame(0.0, 1.0), make_frame(0.0, 0.0)]
+    rec.add_template("wave", wave)
+    rec.add_template("circle", circle)
+    assert rec.recognize(wave) == "wave"
+    assert rec.recognize(circle) == "circle"
+
+
+def test_dot_and_euclidean_reject_mismatched_lengths():
+    with pytest.raises(ValueError):
+        _dot([1.0, 2.0], [1.0])
+    with pytest.raises(ValueError):
+        euclidean_distance([1.0, 2.0], [1.0])

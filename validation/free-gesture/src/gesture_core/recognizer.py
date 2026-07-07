@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 from gesture_core.landmarks import (
     LandmarkFrame,
@@ -16,6 +16,8 @@ DEFAULT_TARGET_LEN = 32
 
 
 def _dot(a: List[float], b: List[float]) -> float:
+    if len(a) != len(b):
+        raise ValueError("vectors must have the same length")
     return sum(x * y for x, y in zip(a, b))
 
 
@@ -31,6 +33,8 @@ def cosine_similarity(a: List[float], b: List[float]) -> float:
 
 
 def euclidean_distance(a: List[float], b: List[float]) -> float:
+    if len(a) != len(b):
+        raise ValueError("vectors must have the same length")
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
@@ -66,7 +70,7 @@ class StaticRecognizer:
     """Matches single-frame postures using cosine similarity."""
 
     def __init__(self, threshold: float = 0.85):
-        self.templates: List[tuple] = []  # (name, List[float])
+        self.templates: List[Tuple[str, List[float]]] = []
         self.threshold = threshold
 
     def add_template(self, name: str, frame: LandmarkFrame) -> None:
@@ -74,7 +78,10 @@ class StaticRecognizer:
         self.templates.append((name, frame_to_list(normalized)))
 
     def recognize(self, frame: LandmarkFrame) -> Optional[str]:
-        normalized = normalize_frame(frame)
+        try:
+            normalized = normalize_frame(frame)
+        except ValueError:
+            return None
         flat = frame_to_list(normalized)
         best_name = None
         best_score = self.threshold
@@ -93,11 +100,13 @@ class DynamicRecognizer:
     """Matches dynamic sequences using DTW on resampled normalized frames."""
 
     def __init__(self, threshold: float = 0.25, target_len: int = DEFAULT_TARGET_LEN):
-        self.templates: List[tuple] = []  # (name, List[List[float]])
+        self.templates: List[Tuple[str, List[List[float]]]] = []
         self.threshold = threshold
         self.target_len = target_len
 
     def add_template(self, name: str, sequence: Sequence[LandmarkFrame]) -> None:
+        if len(sequence) < 2:
+            raise ValueError("dynamic template must contain at least 2 frames")
         normalized = _normalize_sequence(sequence)
         resampled = resample_sequence(normalized, self.target_len)
         self.templates.append((name, [frame_to_list(f) for f in resampled]))
@@ -105,7 +114,10 @@ class DynamicRecognizer:
     def recognize(self, sequence: Sequence[LandmarkFrame]) -> Optional[str]:
         if len(sequence) < 2:
             return None
-        normalized = _normalize_sequence(sequence)
+        try:
+            normalized = _normalize_sequence(sequence)
+        except ValueError:
+            return None
         resampled = resample_sequence(normalized, self.target_len)
         live = [frame_to_list(f) for f in resampled]
         best_name = None
