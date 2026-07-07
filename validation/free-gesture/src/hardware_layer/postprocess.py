@@ -151,26 +151,21 @@ def nms_palm_detections(
         score.
     """
     if len(detections) == 0:
-        return detections
+        return detections.copy()
 
-    # Work on a copy sorted by score descending
+    # Sort by score descending and track original indices
     order = np.argsort(-detections[:, 4])
-    dets = detections[order].copy()
+    dets = detections[order]
 
+    # indices tracks the position of each remaining box within dets
+    indices = np.arange(len(dets))
     kept: List[int] = []
-    while len(dets) > 0 and len(kept) < max_num:
-        # Pick the current highest-scoring box
-        best = dets[0]
-        kept.append(0)
+    while len(indices) > 0 and len(kept) < max_num:
+        kept.append(indices[0])
+        ious = _intersection_over_union(dets[indices[1:]], dets[indices[0]])
+        indices = indices[1:][ious <= iou_threshold]
 
-        # Compute IoU with all remaining boxes
-        ious = _intersection_over_union(dets[1:], best[:4])
-        # Keep boxes with IoU ≤ threshold
-        remaining = np.where(ious <= iou_threshold)[0]
-        # Shift indices: remaining is in [1:] space, convert to dets space
-        dets = dets[1:][remaining]
-
-    return detections[order[kept]]
+    return dets[kept]
 
 
 def decode_hand_landmarks(

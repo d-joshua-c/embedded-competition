@@ -83,6 +83,24 @@ class TestDecodePalmDetections:
         # Scores should be descending
         assert detections[0, 4] > detections[1, 4] > detections[2, 4]
 
+    def test_box_decoding_formula(self):
+        """With dx=dy=dw=dh=0, decoded box equals anchor 0 (clamped)."""
+        scores = np.full((ANCHOR_NUM, 1), -1e6, dtype=np.float32)
+        scores[0, 0] = 10.0
+        boxes = np.zeros((ANCHOR_NUM, 18), dtype=np.float32)
+
+        detections = decode_palm_detections(scores, boxes, score_threshold=0.5)
+        a = anchors[0]
+        x_min = np.clip(a[0] - a[2] / 2.0, 0.0, 1.0)
+        y_min = np.clip(a[1] - a[3] / 2.0, 0.0, 1.0)
+        x_max = np.clip(a[0] + a[2] / 2.0, 0.0, 1.0)
+        y_max = np.clip(a[1] + a[3] / 2.0, 0.0, 1.0)
+
+        assert detections[0, 0] == pytest.approx(x_min, abs=1e-5)
+        assert detections[0, 1] == pytest.approx(y_min, abs=1e-5)
+        assert detections[0, 2] == pytest.approx(x_max, abs=1e-5)
+        assert detections[0, 3] == pytest.approx(y_max, abs=1e-5)
+
 
 class TestNMS:
     """Non-Maximum Suppression behaviour."""
@@ -111,19 +129,45 @@ class TestNMS:
         )
         kept = nms_palm_detections(dets, iou_threshold=0.3, max_num=2)
         assert kept.shape[0] == 2
+        assert kept[0, 4] == pytest.approx(0.9)
+        assert kept[1, 4] == pytest.approx(0.8)
+        assert not np.array_equal(kept[0], kept[1])
 
     def test_respects_max_num(self):
         """NMS returns at most max_num boxes even if all pass IoU."""
+        # Three disjoint boxes — all pass IoU check, but max_num=2 caps output
         dets = np.array(
             [
-                [0.0, 0.0, 0.5, 0.5, 0.9],
-                [0.1, 0.1, 0.6, 0.6, 0.8],
-                [0.2, 0.2, 0.7, 0.7, 0.7],
+                [0.0, 0.0, 0.2, 0.2, 0.9],
+                [0.3, 0.3, 0.5, 0.5, 0.8],
+                [0.6, 0.6, 0.8, 0.8, 0.7],
             ],
             dtype=np.float32,
         )
         kept = nms_palm_detections(dets, iou_threshold=0.3, max_num=2)
         assert kept.shape[0] == 2
+        assert kept[0, 4] == pytest.approx(0.9)
+        assert kept[1, 4] == pytest.approx(0.8)
+        assert not np.array_equal(kept[0], kept[1])
+
+    def test_max_num_three_returns_three_distinct(self):
+        """Three non-overlapping boxes → all three kept with max_num=3."""
+        dets = np.array(
+            [
+                [0.0, 0.0, 0.2, 0.2, 0.9],
+                [0.7, 0.7, 0.9, 0.9, 0.8],
+                [0.0, 0.7, 0.2, 0.9, 0.7],
+            ],
+            dtype=np.float32,
+        )
+        kept = nms_palm_detections(dets, iou_threshold=0.3, max_num=3)
+        assert kept.shape[0] == 3
+        assert kept[0, 4] == pytest.approx(0.9)
+        assert kept[1, 4] == pytest.approx(0.8)
+        assert kept[2, 4] == pytest.approx(0.7)
+        for i in range(2):
+            for j in range(i + 1, 3):
+                assert not np.array_equal(kept[i], kept[j])
 
     def test_empty_input(self):
         """Empty array → empty output."""
