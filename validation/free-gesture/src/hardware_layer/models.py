@@ -49,6 +49,11 @@ class HandLandmarksModel:
         input_data = np.expand_dims(resized, axis=0).astype(np.uint8)
         self.interpreter.set_tensor(self.input_details[0]["index"], input_data)
         self.interpreter.invoke()
+        # Output tensor layout for hand_landmarks_full_224_int8_pc.tflite:
+        # [0] handedness score (0 = left, 1 = right)
+        # [1] world-landmarks (unused in this pipeline)
+        # [2] hand detection confidence
+        # [3] 21 landmarks in 224x224 pixel coordinates (63 floats)
         handedness = float(self.interpreter.get_tensor(self.output_details[0]["index"]).squeeze())
         confidence = float(self.interpreter.get_tensor(self.output_details[2]["index"]).squeeze())
         landmarks_pixel = self.interpreter.get_tensor(self.output_details[3]["index"]).squeeze()
