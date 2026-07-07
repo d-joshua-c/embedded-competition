@@ -24,7 +24,13 @@ class RecorderState(Enum):
 
 
 class GestureRecorder:
-    """Handles mode, phase, and recording buffers."""
+    """Handles mode, phase, and recording buffers.
+
+    State transitions:
+    - IDLE -> RECORDING: start_recording()
+    - RECORDING -> IDLE: stop_recording() or clear()
+    - start_recording() while RECORDING is a no-op
+    """
 
     def __init__(self):
         self.mode = GestureMode.STATIC
@@ -50,10 +56,13 @@ class GestureRecorder:
         return self.phase
 
     def start_recording(self) -> None:
+        if self.state == RecorderState.RECORDING:
+            return
         self.state = RecorderState.RECORDING
         self.buffer = []
 
     def feed_frame(self, frame: LandmarkFrame) -> None:
+        # Silently ignore frames when not recording; callers drive the state machine.
         if self.state == RecorderState.RECORDING:
             self.buffer.append(frame)
 
@@ -63,11 +72,11 @@ class GestureRecorder:
         self.state = RecorderState.IDLE
         if self.mode == GestureMode.STATIC:
             if self.buffer:
-                self.last_recorded = [self.buffer[-1]]
+                self.last_recorded = [self.buffer[-1][:]]
             else:
                 self.last_recorded = []
         else:
-            self.last_recorded = list(self.buffer)
+            self.last_recorded = [frame[:] for frame in self.buffer]
         self.buffer = []
         return self.last_recorded
 
