@@ -86,8 +86,10 @@ def scale(frame: LandmarkFrame) -> float:
     Use the Euclidean distance from the wrist (landmark 0) to the middle
     finger MCP (landmark 9). This is a stable reference length for hand size.
     """
-    if not frame:
-        raise ValueError("frame must not be empty")
+    if len(frame) <= MIDDLE_MCP_INDEX:
+        raise ValueError(
+            f"frame must contain at least {MIDDLE_MCP_INDEX + 1} landmarks"
+        )
     return distance_between(frame[WRIST_INDEX], frame[MIDDLE_MCP_INDEX])
 
 
@@ -103,8 +105,11 @@ def normalize_frame(frame: LandmarkFrame) -> LandmarkFrame:
     Returns a list of 21 (x, y, 0.0) tuples. If the reference scale is zero,
     raise ValueError.
     """
-    if not frame:
-        raise ValueError("frame must not be empty")
+    if len(frame) != NUM_LANDMARKS:
+        raise ValueError(
+            f"frame must contain exactly {NUM_LANDMARKS} landmarks, "
+            f"got {len(frame)}"
+        )
     ref_scale = scale(frame)
     if ref_scale == 0.0:
         raise ValueError(

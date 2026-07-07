@@ -163,3 +163,16 @@ def test_resample_sequence_no_change_is_independent():
     # Mutate resampled outer list, verify original unchanged
     resampled[0] = [(99.0, 99.0, 99.0)] * 21
     assert seq[0] != [(99.0, 99.0, 99.0)] * 21
+
+
+def test_scale_too_short_raises():
+    frame = [(0.0, 0.0, 0.0)] * 9
+    with pytest.raises(ValueError):
+        scale(frame)
+
+
+def test_normalize_frame_wrong_length_raises():
+    frame = [(0.0, 0.0, 0.0)] * 15
+    with pytest.raises(ValueError):
+        normalize_frame(frame)
+
