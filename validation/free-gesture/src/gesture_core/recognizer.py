@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import List, Optional, Sequence, Tuple
 
@@ -13,6 +14,8 @@ from gesture_core.landmarks import (
 )
 
 DEFAULT_TARGET_LEN = 32
+
+logger = logging.getLogger(__name__)
 
 
 def _dot(a: List[float], b: List[float]) -> float:
@@ -90,6 +93,7 @@ class StaticRecognizer:
             if score > best_score:
                 best_score = score
                 best_name = name
+        logger.debug("Static best score: %.3f (threshold: %.3f)", best_score, self.threshold)
         return best_name
 
     def clear(self) -> None:
@@ -127,6 +131,11 @@ class DynamicRecognizer:
             if dist < best_distance:
                 best_distance = dist
                 best_name = name
+        logger.debug(
+            "Dynamic best distance: %.3f (threshold: %.3f)",
+            best_distance,
+            self.threshold,
+        )
         if best_distance <= self.threshold:
             return best_name
         return None

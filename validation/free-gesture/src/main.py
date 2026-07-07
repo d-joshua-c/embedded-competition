@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import logging
 import sys
 import time
 from pathlib import Path
@@ -24,14 +26,42 @@ TEMPLATES_DIR = Path(__file__).parent.parent / "data" / "templates"
 MODELS_DIR = Path(__file__).parent.parent / "models"
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Free Gesture Validation")
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Print per-frame recognition scores and distances",
+    )
+    parser.add_argument(
+        "--static-threshold",
+        type=float,
+        default=0.85,
+        help="Cosine similarity threshold for static recognition (default: 0.85)",
+    )
+    parser.add_argument(
+        "--dynamic-threshold",
+        type=float,
+        default=5.0,
+        help="DTW distance threshold for dynamic recognition (default: 5.0)",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
     """Main loop: open camera, load models, run the gesture pipeline."""
+    args = _parse_args()
+    logging.basicConfig(
+        level=logging.DEBUG if args.debug else logging.INFO,
+        format="%(message)s",
+    )
+
     print("Loading models...")
     palm_model, hand_model = load_models(str(MODELS_DIR))
     print("Models loaded.")
 
-    static_recognizer = StaticRecognizer(threshold=0.85)
-    dynamic_recognizer = DynamicRecognizer(threshold=0.25)
+    static_recognizer = StaticRecognizer(threshold=args.static_threshold)
+    dynamic_recognizer = DynamicRecognizer(threshold=args.dynamic_threshold)
     trigger = LoggingTrigger()
     recorder = GestureRecorder()
 
