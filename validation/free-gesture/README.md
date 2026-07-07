@@ -1,32 +1,6 @@
-# Free Gesture
+# Free Gesture Validation
 
-MacBook validation pipeline for hand gesture recording and recognition, targeting
-porting to STM32N647 (Neural-ART 14 NPU).
-
-## Overview
-
-This project captures hand landmarks via camera, records labeled gesture templates,
-and recognizes gestures using **cosine similarity for static postures** and
-**Dynamic Time Warping (DTW) for dynamic gestures** — no neural classifier
-training involved. Recognition logic is designed for embedded deployment.
-
-## Project Structure
-
-```
-validation/free-gesture/
-├── src/
-│   ├── hardware_layer/    # Camera, display, platform abstractions
-│   └── gesture_core/      # Hand landmarks → gesture properties → classification
-├── models/                # Pre-trained TFLite models (palm detection + hand landmarks)
-├── data/templates/        # Recorded gesture templates
-├── tests/                 # Test suite
-└── scripts/               # Utility scripts
-```
-
-## Prerequisites
-
-- Python >= 3.13
-- `uv` (Python package manager)
+MacBook validation for the STM32N647 hand gesture recording and recognition pipeline.
 
 ## Setup
 
@@ -34,3 +8,38 @@ validation/free-gesture/
 cd validation/free-gesture
 uv sync --extra dev
 ```
+
+## Run
+
+```bash
+uv run python src/main.py
+```
+
+## Controls
+
+| Key | Action |
+|-----|--------|
+| `s` | Toggle static / dynamic mode |
+| `t` | Toggle record / recognize phase |
+| `space` | Start / stop recording |
+| `r` | Delete most recently recorded template (manual file delete) |
+| `q` | Quit |
+
+## Templates
+
+Templates are saved as one JSON file per gesture in `data/templates/`.
+
+## Architecture
+
+- `hardware_layer/` — OpenCV + TFLite, MacBook-only
+- `gesture_core/` — pure-Python recognition algorithms, portable to C
+- `storage.py` — JSON template persistence
+- `simulator.py` / `main.py` — validation UI
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+The camera test is skipped when no camera is available.
