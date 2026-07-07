@@ -19,8 +19,12 @@ class Camera:
 
     def open(self) -> bool:
         """Open the camera device and set resolution."""
+        if self._cap is not None:
+            return True
         self._cap = cv2.VideoCapture(self.device_index)
         if not self._cap.isOpened():
+            self._cap.release()
+            self._cap = None
             return False
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
@@ -42,7 +46,8 @@ class Camera:
             self._cap = None
 
     def __enter__(self) -> Camera:
-        self.open()
+        if not self.open():
+            raise RuntimeError(f"Failed to open camera device {self.device_index}")
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

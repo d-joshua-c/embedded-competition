@@ -10,7 +10,6 @@ def test_camera_initial_state():
     assert cam._cap is None
 
 
-@pytest.mark.skip(reason="no camera device available on CI/headless")
 def test_camera_open_and_release():
     """Open and release the default camera (requires real hardware)."""
     cam = create_camera()
