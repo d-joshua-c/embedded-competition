@@ -24,7 +24,7 @@ validation/free-gesture/
 
 ## Prerequisites
 
-- Python >= 3.14
+- Python >= 3.13
 - `uv` (Python package manager)
 
 ## Setup
