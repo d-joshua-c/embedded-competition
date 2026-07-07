@@ -80,9 +80,9 @@ class StaticRecognizer:
     def recognize(self, frame: LandmarkFrame) -> Optional[str]:
         try:
             normalized = normalize_frame(frame)
+            flat = frame_to_list(normalized)
         except ValueError:
             return None
-        flat = frame_to_list(normalized)
         best_name = None
         best_score = self.threshold
         for name, template in self.templates:
@@ -116,10 +116,10 @@ class DynamicRecognizer:
             return None
         try:
             normalized = _normalize_sequence(sequence)
+            resampled = resample_sequence(normalized, self.target_len)
+            live = [frame_to_list(f) for f in resampled]
         except ValueError:
             return None
-        resampled = resample_sequence(normalized, self.target_len)
-        live = [frame_to_list(f) for f in resampled]
         best_name = None
         best_distance = float("inf")
         for name, template in self.templates:

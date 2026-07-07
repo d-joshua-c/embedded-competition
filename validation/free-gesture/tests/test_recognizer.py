@@ -134,3 +134,19 @@ def test_dot_and_euclidean_reject_mismatched_lengths():
         _dot([1.0, 2.0], [1.0])
     with pytest.raises(ValueError):
         euclidean_distance([1.0, 2.0], [1.0])
+
+
+def test_static_recognize_wrong_length_frame_returns_none():
+    rec = StaticRecognizer(threshold=0.85)
+    rec.add_template("a", make_frame(0.0, 0.0))
+    short_frame = [(0.0, 0.0, 0.0)] * 15
+    assert rec.recognize(short_frame) is None
+
+
+def test_dynamic_recognize_wrong_length_frame_returns_none():
+    rec = DynamicRecognizer(threshold=10.0)
+    seq = [make_frame(0.0, 0.0), make_frame(1.0, 1.0), make_frame(2.0, 2.0)]
+    rec.add_template("wave", seq)
+    bad_seq = [(0.0, 0.0, 0.0)] * 15
+    assert rec.recognize([bad_seq, bad_seq]) is None
+
