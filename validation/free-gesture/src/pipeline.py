@@ -16,7 +16,12 @@ import numpy as np
 
 from gesture_core.landmarks import LandmarkFrame
 from gesture_core.recognizer import DynamicRecognizer, StaticRecognizer
-from gesture_core.recorder import GestureMode, GestureRecorder, RecorderPhase
+from gesture_core.recorder import (
+    GestureMode,
+    GestureRecorder,
+    RecorderPhase,
+    RecorderState,
+)
 from gesture_core.trigger import TriggerInterface
 from hardware_layer.models import HandLandmarksModel, PalmDetectionModel
 from hardware_layer.postprocess import decode_hand_landmarks, decode_palm_detections
@@ -243,7 +248,7 @@ class GesturePipeline:
 
         if (
             self.recorder.phase == RecorderPhase.RECORD
-            and self.recorder.state.name == "RECORDING"
+            and self.recorder.state == RecorderState.RECORDING
         ):
             self.recorder.feed_frame(landmarks)
         elif self.recorder.phase == RecorderPhase.RECOGNIZE:
