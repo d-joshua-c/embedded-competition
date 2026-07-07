@@ -19,12 +19,19 @@ WRIST_INDEX = 0        # MediaPipe landmark 0
 MIDDLE_MCP_INDEX = 9   # MediaPipe landmark 9
 
 NUM_LANDMARKS = 21
+NUM_VALUES = NUM_LANDMARKS * 3
+
+_EXACT_FRAME_EPS = 1e-12  # threshold for treating a frame index as exact
 
 # --- Conversion ----------------------------------------------------------
 
 
 def frame_to_list(frame: LandmarkFrame) -> List[float]:
     """Flatten a landmark frame into a 63-element list [x0,y0,z0,...]."""
+    if len(frame) != NUM_LANDMARKS:
+        raise ValueError(
+            f"expected {NUM_LANDMARKS} landmarks, got {len(frame)}"
+        )
     result: List[float] = []
     for pt in frame:
         result.append(pt[0])
@@ -35,9 +42,10 @@ def frame_to_list(frame: LandmarkFrame) -> List[float]:
 
 def frame_from_list(values: List[float]) -> LandmarkFrame:
     """Reshape a 63-element list into a landmark frame."""
-    assert len(values) == NUM_LANDMARKS * 3, (
-        f"Expected {NUM_LANDMARKS * 3} values, got {len(values)}"
-    )
+    if len(values) != NUM_VALUES:
+        raise ValueError(
+            f"expected {NUM_VALUES} values, got {len(values)}"
+        )
     frame: LandmarkFrame = []
     for i in range(NUM_LANDMARKS):
         idx = i * 3
@@ -52,6 +60,8 @@ def bounding_box(
     frame: LandmarkFrame,
 ) -> Tuple[float, float, float, float]:
     """Return axis-aligned bounding box [x_min, y_min, x_max, y_max] of frame."""
+    if not frame:
+        raise ValueError("frame must not be empty")
     x_vals = [pt[0] for pt in frame]
     y_vals = [pt[1] for pt in frame]
     return (min(x_vals), min(y_vals), max(x_vals), max(y_vals))
@@ -59,9 +69,9 @@ def bounding_box(
 
 def center(frame: LandmarkFrame) -> Tuple[float, float, float]:
     """Return the centroid (x, y, z) of all landmarks in the frame."""
+    if not frame:
+        raise ValueError("frame must not be empty")
     n = len(frame)
-    if n == 0:
-        return (0.0, 0.0, 0.0)
     sx = sy = sz = 0.0
     for pt in frame:
         sx += pt[0]
@@ -76,6 +86,8 @@ def scale(frame: LandmarkFrame) -> float:
     Use the Euclidean distance from the wrist (landmark 0) to the middle
     finger MCP (landmark 9). This is a stable reference length for hand size.
     """
+    if not frame:
+        raise ValueError("frame must not be empty")
     return distance_between(frame[WRIST_INDEX], frame[MIDDLE_MCP_INDEX])
 
 
@@ -91,6 +103,8 @@ def normalize_frame(frame: LandmarkFrame) -> LandmarkFrame:
     Returns a list of 21 (x, y, 0.0) tuples. If the reference scale is zero,
     raise ValueError.
     """
+    if not frame:
+        raise ValueError("frame must not be empty")
     ref_scale = scale(frame)
     if ref_scale == 0.0:
         raise ValueError(
@@ -126,12 +140,17 @@ def distance_frames(a: LandmarkFrame, b: LandmarkFrame) -> float:
     Computes sqrt(mean(sum of squared Euclidean distances between corresponding
     landmarks)). Both frames are expected to be normalized already.
     """
-    assert len(a) == len(b), "Frames must have the same number of landmarks"
+    if len(a) != len(b):
+        raise ValueError("frames must have the same number of landmarks")
     n = len(a)
+    if n == 0:
+        raise ValueError("frames must not be empty")
     sum_sq = 0.0
     for pa, pb in zip(a, b):
-        d = distance_between(pa, pb)
-        sum_sq += d * d
+        dx = pa[0] - pb[0]
+        dy = pa[1] - pb[1]
+        dz = pa[2] - pb[2]
+        sum_sq += dx * dx + dy * dy + dz * dz
     return math.sqrt(sum_sq / n)
 
 
@@ -162,6 +181,8 @@ def _lerp_frame(
     t: float,
 ) -> LandmarkFrame:
     """Linearly interpolate between two frames (t in [0, 1])."""
+    if len(a) != len(b):
+        raise ValueError("frames must have the same number of landmarks")
     result: LandmarkFrame = []
     for pa, pb in zip(a, b):
         result.append((
@@ -183,11 +204,13 @@ def resample_sequence(
       frames between existing ones to reach target_count.
     - If the sequence has more than target_count frames, drop frames evenly.
     - If the sequence has exactly target_count frames, return a copy.
+    - When target_count is 1, returns a list containing the first frame.
+    - When target_count <= 0, returns an empty list.
 
     Do not use NumPy. Work with plain Python lists and floats.
     """
     n = len(sequence)
-    if n == 0:
+    if n == 0 or target_count <= 0:
         return []
     if n == target_count:
         # Deep-copy each frame so callers can mutate freely.
@@ -202,7 +225,7 @@ def resample_sequence(
         lo = int(math.floor(pos))
         hi = min(lo + 1, n - 1)
         t = pos - lo
-        if t < 1e-12:
+        if t < _EXACT_FRAME_EPS:
             result.append(sequence[lo][:])  # exact original frame
         else:
             result.append(_lerp_frame(sequence[lo], sequence[hi], t))

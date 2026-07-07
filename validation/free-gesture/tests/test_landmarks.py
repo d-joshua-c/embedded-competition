@@ -107,3 +107,59 @@ def test_resample_sequence_no_change():
     resampled = resample_sequence(seq, 3)
     assert len(resampled) == 3
     assert resampled == seq
+
+
+def test_normalize_frame_zero_scale_raises():
+    frame = [(0.0, 0.0, 0.0)] * 21
+    with pytest.raises(ValueError):
+        normalize_frame(frame)
+
+
+def test_center_empty_raises():
+    with pytest.raises(ValueError):
+        center([])
+
+
+def test_bounding_box_empty_raises():
+    with pytest.raises(ValueError):
+        bounding_box([])
+
+
+def test_scale_empty_raises():
+    with pytest.raises(ValueError):
+        scale([])
+
+
+def test_distance_frames_mismatched_lengths_raises():
+    a = [(0.0, 0.0, 0.0)] * 21
+    b = [(0.0, 0.0, 0.0)] * 10
+    with pytest.raises(ValueError):
+        distance_frames(a, b)
+
+
+def test_distance_frames_empty_raises():
+    with pytest.raises(ValueError):
+        distance_frames([], [])
+
+
+def test_resample_sequence_target_one_returns_first_frame():
+    seq = [[(float(i), 0.0, 0.0) for _ in range(21)] for i in range(3)]
+    resampled = resample_sequence(seq, 1)
+    assert len(resampled) == 1
+    assert resampled[0] == seq[0]
+
+
+def test_resample_sequence_single_frame_upsample():
+    seq = [[(0.0, 0.0, 0.0)] * 21]
+    resampled = resample_sequence(seq, 3)
+    assert len(resampled) == 3
+    assert all(f == seq[0] for f in resampled)
+
+
+def test_resample_sequence_no_change_is_independent():
+    seq = [[(float(i), 0.0, 0.0) for _ in range(21)] for i in range(3)]
+    resampled = resample_sequence(seq, 3)
+    assert resampled == seq
+    # Mutate resampled outer list, verify original unchanged
+    resampled[0] = [(99.0, 99.0, 99.0)] * 21
+    assert seq[0] != [(99.0, 99.0, 99.0)] * 21
