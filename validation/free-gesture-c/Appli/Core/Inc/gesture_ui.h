@@ -37,13 +37,24 @@ void gesture_ui_set_recording_count(int frames);
  */
 void gesture_ui_redraw(void);
 
-/** Short success feedback (LED + optional buzzer). */
-void gesture_ui_feedback_ok(void);
+/* ---------------------------------------------------------------------------
+ * Non-blocking feedback (state-machine driven)
+ * ------------------------------------------------------------------------- */
 
-/** Recording start/stop feedback. */
-void gesture_ui_feedback_record(void);
+/** Feedback pattern types */
+typedef enum {
+    GESTURE_UI_FEEDBACK_OK = 0,
+    GESTURE_UI_FEEDBACK_RECORD,
+    GESTURE_UI_FEEDBACK_ERROR
+} gesture_ui_feedback_t;
 
-/** Error feedback. */
-void gesture_ui_feedback_error(void);
+/** Trigger a non-blocking feedback pattern (LED/buzzer).
+ *  Returns immediately; the pattern runs in the background driven by
+ *  gesture_ui_feedback_update(). */
+void gesture_ui_feedback_trigger(gesture_ui_feedback_t type);
+
+/** Drive the feedback state machine; call once per frame from the display
+ *  thread (typically at the top of gesture_app_redraw()). */
+void gesture_ui_feedback_update(void);
 
 #endif /* GESTURE_UI_H */

@@ -80,22 +80,28 @@ static struct {
 } ui_state;
 
 /* ---------------------------------------------------------------------------
- * Helper: blocking delay (simple spin-loop for short intervals)
+ * Non-blocking feedback state machine
  * ---------------------------------------------------------------------------
- * On STM32N647 at ~600 MHz a trivial loop gives roughly microsecond
- * granularity.  This is only used for brief LED/buzzer pulse timing.
+ * Replaces the old busy-wait _ui_delay_ms() approach.  The display thread
+ * calls gesture_ui_feedback_update() once per frame; patterns are triggered
+ * by gesture_ui_feedback_trigger() and run in the background without
+ * blocking the DP thread.
  */
 
-static void _ui_delay_ms(uint32_t ms)
-{
-    /* Approximate: Cortex-M55 at 600 MHz -> ~0.6 cycles/ns.
-     * A tight NOP loop yields ~2 cycles/iteration, so 1 ms ≈ 300k iters.
-     * This is a rough but adequate short-delay for feedback pulses. */
-    for (uint32_t i = 0; i < (ms * 300000UL); i++)
-    {
-        __NOP();
-    }
-}
+typedef enum {
+    FB_IDLE = 0,
+    FB_OK,
+    FB_RECORD_P1_ON,   /* first pulse on */
+    FB_RECORD_P1_OFF,  /* first pulse off */
+    FB_RECORD_P2_ON,   /* second pulse on */
+    FB_RECORD_P2_OFF,  /* second pulse off */
+    FB_ERROR
+} fb_state_t;
+
+static struct {
+    fb_state_t state;
+    uint32_t   start_ms;
+} s_fb = {0};
 
 /* ---------------------------------------------------------------------------
  * Public API
@@ -185,35 +191,74 @@ void gesture_ui_redraw(void)
 }
 
 /* ---------------------------------------------------------------------------
- * Feedback helpers – brief LED / buzzer pulses
+ * Feedback helpers – non-blocking LED / buzzer patterns
  * ---------------------------------------------------------------------------
- * Each function produces a distinct physical pattern so the operator can
- * tell success / record / error apart without looking at the screen.
- * These do NOT touch the LCD, so no app_lcd_draw_area_* wrapper is needed.
+ * gesture_ui_feedback_trigger() kicks off a pattern and returns immediately.
+ * gesture_ui_feedback_update() is called once per frame to advance the
+ * state machine; no blocking loops, no DP thread stalls.
  */
 
-void gesture_ui_feedback_ok(void)
+void gesture_ui_feedback_trigger(gesture_ui_feedback_t type)
 {
-    /* Single short LED pulse (~80 ms) */
-    _ui_led0_on();
-    _ui_delay_ms(80);
-    _ui_led0_off();
+    s_fb.start_ms = HAL_GetTick();
+    switch (type) {
+    case GESTURE_UI_FEEDBACK_OK:
+        s_fb.state = FB_OK;
+        _ui_led0_on();
+        break;
+    case GESTURE_UI_FEEDBACK_RECORD:
+        s_fb.state = FB_RECORD_P1_ON;
+        _ui_led0_on();
+        break;
+    case GESTURE_UI_FEEDBACK_ERROR:
+        s_fb.state = FB_ERROR;
+        _ui_led0_on();
+        _ui_beep_on();
+        break;
+    default:
+        s_fb.state = FB_IDLE;
+        break;
+    }
 }
 
-void gesture_ui_feedback_record(void)
+void gesture_ui_feedback_update(void)
 {
-    /* Two quick LED blinks to indicate recording toggle */
-    _ui_led0_on();   _ui_delay_ms(60);  _ui_led0_off();
-    _ui_delay_ms(60);
-    _ui_led0_on();   _ui_delay_ms(60);  _ui_led0_off();
-}
-
-void gesture_ui_feedback_error(void)
-{
-    /* Long LED pulse + buzzer beep (~200 ms) */
-    _ui_led0_on();
-    _ui_beep_on();
-    _ui_delay_ms(200);
-    _ui_beep_off();
-    _ui_led0_off();
+    uint32_t elapsed = HAL_GetTick() - s_fb.start_ms;
+    switch (s_fb.state) {
+    case FB_OK:
+        if (elapsed >= 80) {
+            _ui_led0_off();
+            s_fb.state = FB_IDLE;
+        }
+        break;
+    case FB_RECORD_P1_ON:
+        if (elapsed >= 60) {
+            _ui_led0_off();
+            s_fb.start_ms = HAL_GetTick();
+            s_fb.state = FB_RECORD_P1_OFF;
+        }
+        break;
+    case FB_RECORD_P1_OFF:
+        if (elapsed >= 60) {
+            _ui_led0_on();
+            s_fb.start_ms = HAL_GetTick();
+            s_fb.state = FB_RECORD_P2_ON;
+        }
+        break;
+    case FB_RECORD_P2_ON:
+        if (elapsed >= 60) {
+            _ui_led0_off();
+            s_fb.state = FB_IDLE;
+        }
+        break;
+    case FB_ERROR:
+        if (elapsed >= 200) {
+            _ui_beep_off();
+            _ui_led0_off();
+            s_fb.state = FB_IDLE;
+        }
+        break;
+    default:
+        break;
+    }
 }

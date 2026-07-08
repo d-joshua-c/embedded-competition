@@ -25,6 +25,7 @@
 #include "ff.h"         /* FatFS: f_opendir, f_readdir, FILINFO */
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdarg.h>
 
 /* ---------------------------------------------------------------------------
@@ -67,6 +68,10 @@ static struct {
 
     /* Latest recording frame count for UI */
     uint32_t last_rec_count;
+
+    /* Stack-safe buffers for sequence assembly and recording save */
+    GestureFrame seq_buf[GESTURE_APP_DYNAMIC_WINDOW];
+    GestureFrame save_buf[GESTURE_RECORDER_MAX_FRAMES];
 } s;
 
 /* ---------------------------------------------------------------------------
@@ -159,14 +164,14 @@ int gesture_app_init(void)
     gesture_storage_load_templates(&s.static_r, &s.dynamic_r,
                                    GESTURE_APP_TEMPLATE_DIR);
 
-    gesture_ui_feedback_ok();   /* brief boot feedback */
+    gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);   /* brief boot feedback */
     return 0;
 }
 
 void gesture_app_process_landmarks(const ld_point_t *ld_landmarks)
 {
     GestureFrame frame;
-    int i;
+    int i, use_frames, idx;
 
     /* Build a GestureFrame from the 995 ld_point_t array.
      * Mirror x so the user's right hand maps to the screen right. */
@@ -218,23 +223,23 @@ void gesture_app_process_landmarks(const ld_point_t *ld_landmarks)
         return;
     }
 
-    /* Build a contiguous sequence from the ring buffer.
+    /* Build a contiguous sequence from the ring buffer using the
+     * stack-safe s.seq_buf instead of a local VLAs.
      * Clamp to dynamic_r.max_frames (the template's upper bound). */
-    int use_frames = s.window_count;
+    use_frames = s.window_count;
     if (use_frames > s.dynamic_r.max_frames)
     {
         use_frames = s.dynamic_r.max_frames;
     }
 
-    GestureFrame seq[GESTURE_APP_DYNAMIC_WINDOW];
     for (i = 0; i < use_frames; i++)
     {
-        int idx = (s.window_head - use_frames + i + GESTURE_APP_DYNAMIC_WINDOW)
-                  % GESTURE_APP_DYNAMIC_WINDOW;
-        seq[i] = s.window[idx];
+        idx = (s.window_head - use_frames + i + GESTURE_APP_DYNAMIC_WINDOW)
+              % GESTURE_APP_DYNAMIC_WINDOW;
+        s.seq_buf[i] = s.window[idx];
     }
 
-    s.last_label = dynamic_recognizer_recognize(&s.dynamic_r, seq, use_frames);
+    s.last_label = dynamic_recognizer_recognize(&s.dynamic_r, s.seq_buf, use_frames);
     if (s.last_label != NULL)
     {
         s.last_score  = s.dynamic_r.threshold;
@@ -258,7 +263,7 @@ void gesture_app_poll_buttons(void)
         s.mode = gesture_recorder_toggle_mode(&s.recorder);
         s.mode = (s.mode == GESTURE_MODE_STATIC) ? GESTURE_MODE_STATIC
                                                   : GESTURE_MODE_DYNAMIC;
-        gesture_ui_feedback_ok();
+        gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
     }
 
     if (events & GESTURE_BUTTON_EVT_PHASE)
@@ -267,7 +272,7 @@ void gesture_app_poll_buttons(void)
         s.phase = gesture_recorder_toggle_phase(&s.recorder);
         s.phase = (s.phase == GESTURE_PHASE_RECORD) ? GESTURE_PHASE_RECORD
                                                      : GESTURE_PHASE_RECOGNIZE;
-        gesture_ui_feedback_ok();
+        gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
     }
 
     if (events & GESTURE_BUTTON_EVT_RECORD)
@@ -277,8 +282,7 @@ void gesture_app_poll_buttons(void)
             if (s.recorder.state == GESTURE_RECORDER_RECORDING)
             {
                 /* Stop recording and save to SD card */
-                GestureFrame frames[GESTURE_RECORDER_MAX_FRAMES];
-                int n = gesture_recorder_stop(&s.recorder, frames,
+                int n = gesture_recorder_stop(&s.recorder, s.save_buf,
                                               GESTURE_RECORDER_MAX_FRAMES);
                 s.recording = 0;
                 if (n > 0)
@@ -288,27 +292,36 @@ void gesture_app_poll_buttons(void)
                     if (find_next_template_name(path, sizeof(path),
                                                 name, sizeof(name)) == 0)
                     {
-                        gesture_storage_save_template(path, name,
-                                                      s.mode, frames, n);
-                        /* Reload recognizers so new template is live */
-                        gesture_storage_load_templates(&s.static_r,
-                                                       &s.dynamic_r,
-                                                       GESTURE_APP_TEMPLATE_DIR);
-                        set_message("Saved %s", name);
+                        /* Check save return value so we don't report success
+                         * on a failed write. */
+                        if (gesture_storage_save_template(path, name,
+                                                          s.mode,
+                                                          s.save_buf, n) == 0)
+                        {
+                            /* Reload recognizers so new template is live */
+                            gesture_storage_load_templates(&s.static_r,
+                                                           &s.dynamic_r,
+                                                           GESTURE_APP_TEMPLATE_DIR);
+                            set_message("Saved %s", name);
+                        }
+                        else
+                        {
+                            set_message("Save failed");
+                        }
                     }
                     else
                     {
                         set_message("Save failed");
                     }
                 }
-                gesture_ui_feedback_ok();
+                gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
             }
             else
             {
                 /* Start new recording */
                 gesture_recorder_start(&s.recorder);
                 s.recording = 1;
-                gesture_ui_feedback_record();
+                gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_RECORD);
             }
         }
     }
@@ -316,6 +329,9 @@ void gesture_app_poll_buttons(void)
 
 void gesture_app_redraw(void)
 {
+    /* Drive the non-blocking feedback state machine once per frame */
+    gesture_ui_feedback_update();
+
     /* Auto-clear timed message */
     if (s.message != NULL && HAL_GetTick() >= s.message_until_ms)
     {
