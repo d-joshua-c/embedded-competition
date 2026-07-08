@@ -26,20 +26,24 @@ float gesture_distance_between(const GesturePoint *a, const GesturePoint *b) {
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
+/* Uses wrist-to-middle-MCP distance as a reference length for scale-invariant
+   normalization. This distance is relatively stable across hand sizes and
+   poses, providing a consistent scaling factor. */
 float gesture_scale(const GestureFrame frame) {
-    return gesture_distance_between(&frame[0], &frame[9]);
+    return gesture_distance_between(&frame[GESTURE_WRIST_INDEX], &frame[GESTURE_MIDDLE_MCP_INDEX]);
 }
 
 int gesture_normalize_frame(const GestureFrame frame, GestureFrame out) {
     float s = gesture_scale(frame);
     if (s == 0.0f) return -1;
     float inv = 1.0f / s;
-    float wx = frame[0].x;
-    float wy = frame[0].y;
+    /* Translate so wrist is at origin */
+    float wx = frame[GESTURE_WRIST_INDEX].x;
+    float wy = frame[GESTURE_WRIST_INDEX].y;
     for (int i = 0; i < GESTURE_LANDMARK_COUNT; i++) {
         out[i].x = (frame[i].x - wx) * inv;
         out[i].y = (frame[i].y - wy) * inv;
-        out[i].z = 0.0f;
+        out[i].z = 0.0f;  /* z is discarded — output is a 2D normalized representation */
     }
     return 0;
 }

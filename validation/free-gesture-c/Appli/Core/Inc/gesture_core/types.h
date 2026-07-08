@@ -5,6 +5,10 @@
 
 #define GESTURE_LANDMARK_COUNT 21
 
+/* Named indices for specific landmarks used in normalization */
+#define GESTURE_WRIST_INDEX       0
+#define GESTURE_MIDDLE_MCP_INDEX  9
+
 typedef struct {
     float x;
     float y;
