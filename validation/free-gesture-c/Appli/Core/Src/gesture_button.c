@@ -37,6 +37,9 @@
  */
 #define DEBOUNCE_SAMPLES  5U
 
+/** Number of buttons managed by this module. */
+#define BTN_COUNT  3
+
 /* ------------------------------------------------------------------------- */
 /* Per-button state machine                                                  */
 /* ------------------------------------------------------------------------- */
@@ -54,7 +57,7 @@ typedef struct {
 } btn_t;
 
 /* Three buttons, indexed by the same order as the event bit shifts */
-static btn_t s_buttons[3];
+static btn_t s_buttons[BTN_COUNT];
 
 /* ------------------------------------------------------------------------- */
 /* GPIO tables – keep init and poll loops unified                            */
@@ -64,13 +67,13 @@ typedef struct {
     uint16_t      pin;
 } btn_gpio_t;
 
-static const btn_gpio_t s_btn_gpio[3] = {
+static const btn_gpio_t s_btn_gpio[BTN_COUNT] = {
     { BTN_KEY0_PORT, BTN_KEY0_PIN },
     { BTN_KEY1_PORT, BTN_KEY1_PIN },
     { BTN_KEY2_PORT, BTN_KEY2_PIN },
 };
 
-static const uint32_t s_btn_evt[3] = {
+static const uint32_t s_btn_evt[BTN_COUNT] = {
     GESTURE_BUTTON_EVT_MODE,
     GESTURE_BUTTON_EVT_PHASE,
     GESTURE_BUTTON_EVT_RECORD,
@@ -96,7 +99,7 @@ void gesture_button_init(void)
     gpio.Pull  = GPIO_PULLUP;   /* active-low: pull-up so released = 1 */
     gpio.Speed = GPIO_SPEED_FREQ_LOW;
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < BTN_COUNT; i++) {
         gpio.Pin = s_btn_gpio[i].pin;
         HAL_GPIO_Init(s_btn_gpio[i].port, &gpio);
 
@@ -107,11 +110,11 @@ void gesture_button_init(void)
     }
 }
 
-int gesture_button_poll(uint32_t *events)
+void gesture_button_poll(uint32_t *events)
 {
     uint32_t evt_bits = 0;
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < BTN_COUNT; i++) {
         GPIO_PinState raw = HAL_GPIO_ReadPin(s_btn_gpio[i].port,
                                              s_btn_gpio[i].pin);
         btn_t *btn = &s_buttons[i];
@@ -141,18 +144,8 @@ int gesture_button_poll(uint32_t *events)
             break;
 
         case BTN_PRESSED:
-            /* Report rising edge (transition while in PRESSED → release).
-             * Task says "rising edge on press, not release" — actually
-             * "report only one event per press-and-release cycle (rising
-             * edge on press, not release)".  We latch the event as soon
-             * as debounce confirms the press (button went low), then
-             * report it on the first poll after that.
-             */
+            /* Press confirmed — latch event once, then wait for release. */
             evt_bits |= btn->evt_mask;
-
-            /* Move to release-wait state immediately so the event is
-             * reported only once.  We wait for the button to go high.
-             */
             btn->state = BTN_RELEASE;
             break;
 
@@ -169,6 +162,4 @@ int gesture_button_poll(uint32_t *events)
     if (events != NULL) {
         *events = evt_bits;
     }
-
-    return 0;
 }

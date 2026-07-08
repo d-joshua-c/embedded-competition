@@ -22,10 +22,8 @@
 void gesture_button_init(void);
 
 /** Poll buttons and return event bits for any rising-edge presses.
- *  @param  events  [out] bitmask of GESTURE_BUTTON_EVT_* flags set since last
- *                  poll.  Pass NULL if you only need the return value.
- *  @return 0 on success, -1 on error.
+ *  @param events  [out] bitmask of GESTURE_BUTTON_EVT_* flags set since last poll.
  */
-int gesture_button_poll(uint32_t *events);
+void gesture_button_poll(uint32_t *events);
 
 #endif /* GESTURE_BUTTON_H */
