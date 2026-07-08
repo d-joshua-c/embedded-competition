@@ -246,6 +246,11 @@
 			<locationURI>PARENT-2-PROJECT_LOC/Appli/Core/Src/gesture_ui.c</locationURI>
 		</link>
 		<link>
+			<name>Application/User/Core/gesture_button.c</name>
+			<type>1</type>
+			<locationURI>PARENT-2-PROJECT_LOC/Appli/Core/Src/gesture_button.c</locationURI>
+		</link>
+		<link>
 			<name>Application/User/Core/app_bqueue.c</name>
 			<type>1</type>
 			<locationURI>PARENT-2-PROJECT_LOC/Appli/Core/Src/app_bqueue.c</locationURI>
