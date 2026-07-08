@@ -54,7 +54,6 @@
 #define UI_LINE_MODE       0  /* Mode / phase / status           */
 #define UI_LINE_MESSAGE    2  /* One-shot status messages        */
 #define UI_LINE_REC_COUNT  3  /* Recording frame counter         */
-#define UI_LINE_SCORE      4  /* Recognition score (if matched)  */
 
 /* ---------------------------------------------------------------------------
  * Helper: blocking delay (simple spin-loop for short intervals)
@@ -87,6 +86,9 @@ void gesture_ui_init(void)
 {
     app_lcd_draw_area_update();
 
+    /* Set transparent back color so line clears don't hide the camera feed. */
+    UTIL_LCD_SetBackColor(0x00000000);
+
     /* Clear the FG overlay layer with a transparent fill (alpha = 0) so the
      * camera feed on layer 0 (BG) remains visible beneath our text. */
     UTIL_LCD_Clear(0x00000000);
@@ -109,14 +111,18 @@ void gesture_ui_show_state(GestureMode mode, GesturePhase phase,
 
     if (label != NULL)      /* score is implicitly valid when label is non-NULL */
     {
-        /* Matched: show label + score */
+        /* Matched: show label + score (clamped to 0–100%). */
         int pct = (int)(score * 100.0f);
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        UTIL_LCD_ClearStringLine(UI_LINE_MODE);
         UTIL_LCDEx_PrintfAtLine(UI_LINE_MODE, "%-4s | %-9s | %s (%d%%)%s",
                                 mode_str, phase_str, label, pct, rec_str);
     }
     else
     {
         /* No match (label is NULL) */
+        UTIL_LCD_ClearStringLine(UI_LINE_MODE);
         UTIL_LCDEx_PrintfAtLine(UI_LINE_MODE, "%-4s | %-9s | ---%s",
                                 mode_str, phase_str, rec_str);
     }
@@ -126,6 +132,8 @@ void gesture_ui_show_state(GestureMode mode, GesturePhase phase,
 
 void gesture_ui_show_message(const char *msg)
 {
+    if (msg == NULL) return;
+
     app_lcd_draw_area_update();
 
     /* Clear the message line first, then print */
@@ -139,6 +147,7 @@ void gesture_ui_show_recording_count(int frames)
 {
     app_lcd_draw_area_update();
 
+    UTIL_LCD_ClearStringLine(UI_LINE_REC_COUNT);
     UTIL_LCDEx_PrintfAtLine(UI_LINE_REC_COUNT, "Frames: %d", frames);
 
     app_lcd_draw_area_commit();
