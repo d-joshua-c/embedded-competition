@@ -4,7 +4,7 @@
  * Task 5 will populate these tests.
  */
 
-#include <stdio.h>
+#include "test.h"
 
 int main(void)
 {
