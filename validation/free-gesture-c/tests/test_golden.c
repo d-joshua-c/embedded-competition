@@ -31,62 +31,87 @@ static void _build_sequence(GestureFrame *seq, int length, float dx, float dy) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Static golden: cosine_similarity of frame vs self-template        */
+/*  Static golden: template vs. different query frame                  */
 /* ------------------------------------------------------------------ */
 
 static void test_static_golden(void) {
-    GestureFrame frame = {0};
-    _build_frame(frame, 0.0f, 0.0f);
+    GestureFrame template_frame = {0};
+    GestureFrame query_frame = {0};
+    _build_frame(template_frame, 0.0f, 0.0f);
+    /* Query frame with different landmark layout (bent fingers) */
+    for (int i = 0; i < GESTURE_LANDMARK_COUNT; i++) {
+        float x = 0.1f + i * 0.01f;
+        float y = 0.2f + i * 0.005f;
+        if (i >= 5 && i <= 8) {     /* index finger — bend up-left */
+            x += 0.012f;
+            y += 0.010f;
+        }
+        if (i >= 13 && i <= 16) {   /* ring finger — bend down-right */
+            x += 0.006f;
+            y -= 0.008f;
+        }
+        if (i >= 17 && i <= 20) {   /* pinky — spread more */
+            x += 0.008f;
+            y -= 0.005f;
+        }
+        query_frame[i] = _make_point(x, y, 0.0f);
+    }
 
     StaticRecognizer sr;
     static_recognizer_init(&sr, 0.0f);
-    static_recognizer_add_template(&sr, "golden_static", frame);
+    static_recognizer_add_template(&sr, "golden_static_template", template_frame);
 
-    /* Normalize again and flatten to (x,y)-only 42-element vector */
-    GestureFrame norm;
-    gesture_normalize_frame(frame, norm);
-    float flat[GESTURE_STATIC_DIM];
+    /* Normalize both frames and flatten to (x,y)-only 42-element vectors */
+    GestureFrame norm_template, norm_query;
+    gesture_normalize_frame(template_frame, norm_template);
+    gesture_normalize_frame(query_frame, norm_query);
+    float template_flat[GESTURE_STATIC_DIM];
+    float query_flat[GESTURE_STATIC_DIM];
     for (int i = 0; i < GESTURE_LANDMARK_COUNT; i++) {
-        flat[i * 2 + 0] = norm[i].x;
-        flat[i * 2 + 1] = norm[i].y;
+        template_flat[i * 2 + 0] = norm_template[i].x;
+        template_flat[i * 2 + 1] = norm_template[i].y;
+        query_flat[i * 2 + 0] = norm_query[i].x;
+        query_flat[i * 2 + 1] = norm_query[i].y;
     }
 
-    float score = gesture_cosine_similarity(flat, sr.templates[0].vector,
+    float score = gesture_cosine_similarity(template_flat, query_flat,
                                             GESTURE_STATIC_DIM);
     assert(fabsf(score - GOLDEN_STATIC_SCORE) < 1e-5f);
 }
 
 /* ------------------------------------------------------------------ */
-/*  Dynamic golden: DTW of motion-vector sequence vs itself           */
+/*  Dynamic golden: template vs. different query sequence              */
 /* ------------------------------------------------------------------ */
 
 static void test_dynamic_golden(void) {
-    /* Build a 10-frame sequence */
-    GestureFrame seq[10];
-    _build_sequence(seq, 10, 0.01f, 0.0f);
+    /* Build template and query sequences */
+    GestureFrame template_seq[10];
+    GestureFrame query_seq[12];
+    _build_sequence(template_seq, 10, 0.01f, 0.0f);
+    _build_sequence(query_seq, 12, 0.01f, 0.005f);
 
     DynamicRecognizer dr;
     dynamic_recognizer_init(&dr, 10.0f, 60);
-    dynamic_recognizer_add_template(&dr, "golden_dynamic", seq, 10);
+    dynamic_recognizer_add_template(&dr, "golden_dynamic_template", template_seq, 10);
 
-    /* Manually extract motion vectors (matching Python + C internal layout) */
+    /* Extract query motion vectors (matching Python + C internal layout) */
     int keypoints[GESTURE_DYNAMIC_KEYPOINTS] = {0, 4, 8, 12, 16};
     int dim = GESTURE_DYNAMIC_DIM;  /* 5 keypoints × 2 = 10 */
-    int live_len = 9;               /* 10 frames → 9 motion vectors */
-    float live_motion[GESTURE_MAX_TEMPLATE_FRAMES][GESTURE_DYNAMIC_DIM];
+    int query_len = 11;             /* 12 frames → 11 motion vectors */
+    float query_motion[GESTURE_MAX_TEMPLATE_FRAMES][GESTURE_DYNAMIC_DIM];
 
-    for (int i = 1; i < 10; i++) {
+    for (int i = 1; i < 12; i++) {
         for (int k = 0; k < GESTURE_DYNAMIC_KEYPOINTS; k++) {
             int idx = keypoints[k];
-            live_motion[i - 1][k * 2 + 0] = seq[i][idx].x - seq[i - 1][idx].x;
-            live_motion[i - 1][k * 2 + 1] = seq[i][idx].y - seq[i - 1][idx].y;
+            query_motion[i - 1][k * 2 + 0] = query_seq[i][idx].x - query_seq[i - 1][idx].x;
+            query_motion[i - 1][k * 2 + 1] = query_seq[i][idx].y - query_seq[i - 1][idx].y;
         }
     }
 
     DynamicTemplate *t = &dr.templates[0];
-    float dist = gesture_dtw_distance((float *)live_motion, live_len,
+    float dist = gesture_dtw_distance((float *)query_motion, query_len,
                                       (float *)t->vectors, t->frame_count, dim);
-    float norm_dist = dist / (float)(live_len > t->frame_count ? live_len
+    float norm_dist = dist / (float)(query_len > t->frame_count ? query_len
                                                                 : t->frame_count);
 
     assert(fabsf(norm_dist - GOLDEN_DYNAMIC_NORM_DIST) < 1e-4f);

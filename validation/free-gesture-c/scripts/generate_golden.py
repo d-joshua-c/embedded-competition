@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import math
 import sys
+from pathlib import Path
 from typing import List, Tuple
 
-sys.path.insert(0, "validation/free-gesture/src")
+script_dir = Path(__file__).resolve().parent
+sys.path.insert(0, str(script_dir.parent.parent / "free-gesture" / "src"))
 
 from gesture_core.landmarks import normalize_frame, frame_to_list
 from gesture_core.recognizer import (
@@ -82,33 +84,57 @@ def _template_vector_42(frame: LandmarkFrame) -> List[float]:
 
 
 def main() -> None:
-    # ---- Static golden ---------------------------------------------------
-    static_frame = _build_frame()
+    # ---- Static golden: template vs. different query --------------------
+    # Use frames with genuinely different landmark layouts so normalization
+    # doesn't collapse them to the same canonical form.  We perturb specific
+    # finger groups (index, ring, pinky) by different amounts — this creates
+    # structural variance that survives translation + scale normalization.
+    template_frame = _build_frame(0.0, 0.0)
 
-    # Build a 42-element template vector (matching C layout)
-    template_42 = _template_vector_42(static_frame)
+    query_frame: LandmarkFrame = []
+    for i in range(21):
+        x = 0.1 + i * 0.01
+        y = 0.2 + i * 0.005
+        if 5 <= i <= 8:     # index finger — bend up-left
+            x += 0.012
+            y += 0.010
+        if 13 <= i <= 16:   # ring finger — bend down-right
+            x += 0.006
+            y -= 0.008
+        if 17 <= i <= 20:   # pinky — spread more
+            x += 0.008
+            y -= 0.005
+        query_frame.append((x, y, 0.0))
 
-    # "Query" vector from the same frame — also 42-element (x,y only)
-    query_norm = normalize_frame(static_frame)
-    query_42 = _flatten_xy(query_norm)
+    sr = StaticRecognizer(threshold=0.0)
+    sr.add_template("golden_static_template", template_frame)
 
-    static_score = cosine_similarity(template_42, query_42)
+    template_flat: List[float] = []
+    query_flat: List[float] = []
+    for pt in normalize_frame(template_frame):
+        template_flat.extend([pt[0], pt[1]])
+    for pt in normalize_frame(query_frame):
+        query_flat.extend([pt[0], pt[1]])
 
-    # ---- Dynamic golden --------------------------------------------------
-    dynamic_seq = _build_sequence(length=10, dx=0.01, dy=0.0)
+    static_score = cosine_similarity(template_flat, query_flat)
+
+    # ---- Dynamic golden: template vs. different query -------------------
+    template_seq = _build_sequence(length=10, dx=0.01, dy=0.0)
+    query_seq = _build_sequence(length=12, dx=0.01, dy=0.005)
 
     dr = DynamicRecognizer(threshold=10.0)
-    dr.add_template("golden_dynamic", dynamic_seq)
+    dr.add_template("golden_dynamic_template", template_seq)
 
-    live_motion = _extract_motion_vectors(dynamic_seq, DEFAULT_KEYPOINTS)
-    live_motion = _cap_sequence(live_motion, dr.max_frames)
+    template_motion = _extract_motion_vectors(template_seq, DEFAULT_KEYPOINTS)
+    template_motion = _cap_sequence(template_motion, dr.max_frames)
+    query_motion = _extract_motion_vectors(query_seq, DEFAULT_KEYPOINTS)
+    query_motion = _cap_sequence(query_motion, dr.max_frames)
 
-    template_motion = dr.templates[0][1]  # type: ignore
-    dist = _dtw_distance(live_motion, template_motion)
-    norm_dist = dist / max(len(live_motion), len(template_motion))
+    dist = _dtw_distance(query_motion, template_motion)
+    norm_dist = dist / max(len(query_motion), len(template_motion))
 
     # ---- Write golden.h --------------------------------------------------
-    golden_path = "validation/free-gesture-c/tests/golden.h"
+    golden_path = str(script_dir.parent / "tests" / "golden.h")
     with open(golden_path, "w") as f:
         f.write("#ifndef GESTURE_GOLDEN_H\n")
         f.write("#define GESTURE_GOLDEN_H\n\n")
