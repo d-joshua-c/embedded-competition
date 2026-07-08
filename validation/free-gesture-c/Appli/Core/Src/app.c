@@ -27,6 +27,7 @@
 #include "app_cpuload.h"
 #include "app_postprocess.h"
 #include "ld.h"
+#include "gesture_app.h"
 #include "tx_api.h"
 #include "cmw_camera.h"
 #include "ll_aton_runtime.h"
@@ -143,6 +144,11 @@ static uint8_t app_hand_landmarks_run(uint8_t *buffer, app_hl_model_info_t *info
 void app_run(void)
 {
     app_lcd_init();
+
+    /* Initialise gesture recognition sub-system (recognizers, UI, storage,
+     * buttons). Must happen after FG layer is configured. */
+    gesture_app_init();
+
     app_bqueue_init(&nn_input_queue, 2, (uint8_t *[2]){nn_input_buffers[0], nn_input_buffers[1]});
     app_cpuload_init(&cpuload);
     app_camera_init(app_camera_display_pipe_vsync_cb, app_camera_display_pipe_frame_cb, NULL, app_camera_nn_pipe_frame_cb);
@@ -288,6 +294,13 @@ static VOID dp_thread_entry(ULONG id)
         tx_mutex_put(&display.lock);
         info.disp_ms = disp_ms;
 
+        /* Gesture recognition: process landmarks and poll buttons */
+        if (info.hands[0].is_valid)
+        {
+            gesture_app_process_landmarks(info.hands[0].ld_landmarks);
+        }
+        gesture_app_poll_buttons();
+
         time_smap = HAL_GetTick();
         app_display_network_output(&info);
         disp_ms = HAL_GetTick() - time_smap;
@@ -405,7 +418,8 @@ static void app_display_network_output(app_display_info_t *display_info)
         }
     }
 
-    app_lcd_draw_area_commit();
+    /* Let gesture_app_redraw commit, avoiding two update/commit cycles */
+    gesture_app_redraw();
 }
 
 static void app_decode_ld_landmarks(app_roi_t *roi, ld_point_t *lm, ld_point_t *decoded)
