@@ -165,6 +165,7 @@ int gesture_app_init(void)
                                    GESTURE_APP_TEMPLATE_DIR);
 
     gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);   /* brief boot feedback */
+    set_message("Ready");
     return 0;
 }
 
