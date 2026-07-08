@@ -10,7 +10,7 @@
 #define GESTURE_RECORDER_MAX_FRAMES 60
 
 /*
- * GestureRecorder — circular (or rather linear) buffer + mode/phase/state
+ * GestureRecorder — linear frame buffer + mode/phase/state
  * machine for recording hand landmark sequences.
  *
  * State machine:

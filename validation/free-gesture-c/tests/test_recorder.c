@@ -187,6 +187,48 @@ static void test_stop_respects_max_frames(void) {
     assert(out[2][0].x == 2.0f);
 }
 
+/* Edge-case: stop with no frames recorded should return 0. */
+static void test_static_zero_frames(void) {
+    GestureRecorder r;
+    gesture_recorder_init(&r);
+    r.phase = GESTURE_PHASE_RECORD;
+    gesture_recorder_start(&r);
+    GestureFrame out[10];
+    int n = gesture_recorder_stop(&r, out, 10);
+    assert(n == 0);
+}
+
+/* Edge-case: max_frames == 0 should return 0 (no room to copy). */
+static void test_stop_max_frames_zero(void) {
+    GestureRecorder r;
+    gesture_recorder_init(&r);
+    r.phase = GESTURE_PHASE_RECORD;
+    gesture_recorder_start(&r);
+    GestureFrame f = {0};
+    f[0].x = 1.0f;
+    gesture_recorder_feed_frame(&r, f);
+    GestureFrame out[10];
+    int n = gesture_recorder_stop(&r, out, 0);
+    assert(n == 0);
+}
+
+/* Edge-case: max_frames < frame_count in static mode clamps to 1. */
+static void test_static_max_frames_clamping(void) {
+    GestureRecorder r;
+    gesture_recorder_init(&r);
+    r.phase = GESTURE_PHASE_RECORD;
+    gesture_recorder_start(&r);
+    GestureFrame f = {0};
+    for (int i = 0; i < 5; i++) {
+        f[0].x = (float)i;
+        gesture_recorder_feed_frame(&r, f);
+    }
+    GestureFrame out[10];
+    int n = gesture_recorder_stop(&r, out, 3);  /* max_frames < frame_count */
+    assert(n == 1);  /* static mode always returns 1 frame */
+    assert(out[0][0].x == 4.0f);  /* last frame */
+}
+
 /* ------------------------------------------------------------------ */
 /*  Main                                                                */
 /* ------------------------------------------------------------------ */
@@ -205,6 +247,9 @@ int main(void) {
     RUN_TEST(test_clear_discards_frames);
     RUN_TEST(test_buffer_overflow_ignored);
     RUN_TEST(test_stop_respects_max_frames);
+    RUN_TEST(test_static_zero_frames);
+    RUN_TEST(test_stop_max_frames_zero);
+    RUN_TEST(test_static_max_frames_clamping);
 
     return 0;
 }

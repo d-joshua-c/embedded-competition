@@ -6,7 +6,11 @@
 /* ------------------------------------------------------------------ */
 
 void gesture_recorder_init(GestureRecorder *r) {
-    r->mode        = GESTURE_MODE_STATIC;
+    r->mode = GESTURE_MODE_STATIC;
+    /*
+     * Embedded device boots into RECOGNIZE mode so it can act immediately;
+     * Python validation defaults to RECORD for first-time setup.
+     */
     r->phase       = GESTURE_PHASE_RECOGNIZE;
     r->state       = GESTURE_RECORDER_IDLE;
     r->frame_count = 0;
@@ -43,6 +47,12 @@ void gesture_recorder_feed_frame(GestureRecorder *r, const GestureFrame frame) {
 
 int gesture_recorder_stop(GestureRecorder *r, GestureFrame *out_frames, int max_frames) {
     if (r->state != GESTURE_RECORDER_RECORDING) return 0;
+
+    if (out_frames == NULL) {
+        r->frame_count = 0;
+        r->state       = GESTURE_RECORDER_IDLE;
+        return 0;
+    }
 
     r->state = GESTURE_RECORDER_IDLE;
 
