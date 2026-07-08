@@ -1,7 +1,7 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g -I../Appli/Core/Inc
 
-SRC = ../Appli/Core/Src
+SRC = ../Appli/Core/Src/gesture_core
 
 .PHONY: all clean
 
