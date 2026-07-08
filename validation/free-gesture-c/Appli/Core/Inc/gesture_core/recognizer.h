@@ -44,4 +44,8 @@ int dynamic_recognizer_add_template(DynamicRecognizer *r, const char *name, cons
 const char *dynamic_recognizer_recognize(DynamicRecognizer *r, const GestureFrame *frames, int frame_count);
 void dynamic_recognizer_clear(DynamicRecognizer *r);
 
+/* Exposed for golden-reference testing */
+float gesture_cosine_similarity(const float *a, const float *b, int n);
+float gesture_dtw_distance(const float *seq_a, int n, const float *seq_b, int m, int dim);
+
 #endif

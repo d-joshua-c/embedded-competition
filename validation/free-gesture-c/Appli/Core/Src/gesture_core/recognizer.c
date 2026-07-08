@@ -15,7 +15,7 @@ static float _norm(const float *v, int n) {
     return sqrtf(s);
 }
 
-static float cosine_similarity(const float *a, const float *b, int n) {
+float gesture_cosine_similarity(const float *a, const float *b, int n) {
     float denom = _norm(a, n) * _norm(b, n);
     if (denom < 1e-9f) return 0.0f;
     return _dot(a, b, n) / denom;
@@ -30,7 +30,7 @@ static float _euclidean_distance(const float *a, const float *b, int n) {
     return sqrtf(s);
 }
 
-static float _dtw_distance(const float *a, int n, const float *b, int m, int dim) {
+float gesture_dtw_distance(const float *a, int n, const float *b, int m, int dim) {
     if (n == 0 || m == 0) return 1e30f;
     float buf0[GESTURE_MAX_TEMPLATE_FRAMES];
     float buf1[GESTURE_MAX_TEMPLATE_FRAMES];
@@ -113,7 +113,7 @@ const char *static_recognizer_recognize(StaticRecognizer *r, const GestureFrame 
     const char *best = NULL;
     float best_score = r->threshold;
     for (int i = 0; i < r->count; i++) {
-        float score = cosine_similarity(flat, r->templates[i].vector, GESTURE_STATIC_DIM);
+        float score = gesture_cosine_similarity(flat, r->templates[i].vector, GESTURE_STATIC_DIM);
         if (score > best_score) {
             best_score = score;
             best = r->templates[i].name;
@@ -169,7 +169,7 @@ const char *dynamic_recognizer_recognize(DynamicRecognizer *r, const GestureFram
     float best_dist = 1e30f;
     for (int i = 0; i < r->count; i++) {
         DynamicTemplate *t = &r->templates[i];
-        float dist = _dtw_distance((float *)vectors, len, (float *)t->vectors, t->frame_count, GESTURE_DYNAMIC_DIM);
+        float dist = gesture_dtw_distance((float *)vectors, len, (float *)t->vectors, t->frame_count, GESTURE_DYNAMIC_DIM);
         float norm = dist / (float)(len > t->frame_count ? len : t->frame_count);
         if (norm < best_dist) {
             best_dist = norm;
