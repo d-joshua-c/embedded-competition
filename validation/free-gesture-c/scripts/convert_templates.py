@@ -47,6 +47,9 @@ GESTURE_MAX_TEMPLATE_FRAMES = 60
 GESTURE_MODE_STATIC = 0
 GESTURE_MODE_DYNAMIC = 1
 
+# 21 landmarks × 3 coords (x, y, z) per frame
+FLOATS_PER_FRAME = GESTURE_LANDMARK_COUNT * 3
+
 
 def convert_mode(mode_val):
     """Convert mode to byte value.
@@ -82,20 +85,22 @@ def build_gst(name, mode, frames):
     name_bytes = name.encode("utf-8")
     if len(name_bytes) > 63:
         name_bytes = name_bytes[:63]
+        print(f"  Warning: name '{name}' truncated to 63 bytes", file=sys.stderr)
 
     # Determine frame count
+    if not frames and mode == GESTURE_MODE_STATIC:
+        raise ValueError("Static template must have at least 1 frame")
+
     if mode == GESTURE_MODE_STATIC:
         # Static: only first frame matters
         frame_count = 1
-        # Take first frame if available, else use empty landmarks
-        if frames:
-            frame_data = frames[0]
-        else:
-            frame_data = [0.0] * (GESTURE_LANDMARK_COUNT * 3)
+        frame_data = frames[0]
     else:
         # Dynamic: all frames up to max
-        if not frames:
-            raise ValueError("Dynamic template must have at least 1 frame")
+        if len(frames) > GESTURE_MAX_TEMPLATE_FRAMES:
+            print(f"  Warning: dynamic template truncated from "
+                  f"{len(frames)} to {GESTURE_MAX_TEMPLATE_FRAMES} frames",
+                  file=sys.stderr)
         frame_count = min(len(frames), GESTURE_MAX_TEMPLATE_FRAMES)
         frame_data = frames[:frame_count]
 
@@ -110,26 +115,20 @@ def build_gst(name, mode, frames):
     buf.append(mode)                                   # 1 byte
     buf.extend(struct.pack("<I", frame_count))         # 4 bytes, uint32 LE
 
-    # Validate frame dimensions
-    expected_floats = GESTURE_LANDMARK_COUNT * 3  # 63
-
+    # Validate frame dimensions and write
     if mode == GESTURE_MODE_STATIC:
-        # Write only the first frame
-        if len(frame_data) != expected_floats:
+        if len(frame_data) != FLOATS_PER_FRAME:
             raise ValueError(
-                f"Expected {expected_floats} float values per frame, "
+                f"Expected {FLOATS_PER_FRAME} float values per frame, "
                 f"got {len(frame_data)}"
             )
         for val in frame_data:
             buf.extend(struct.pack("<f", val))
-
     else:
-        # Write all frames
-        for i in range(frame_count):
-            frame = frames[i]
-            if len(frame) != expected_floats:
+        for i, frame in enumerate(frame_data):
+            if len(frame) != FLOATS_PER_FRAME:
                 raise ValueError(
-                    f"Frame {i}: expected {expected_floats} float values, "
+                    f"Frame {i}: expected {FLOATS_PER_FRAME} float values, "
                     f"got {len(frame)}"
                 )
             for val in frame:
@@ -153,13 +152,10 @@ def convert_file(json_path, output_dir):
             data = json.load(f)
 
         name = data.get("name", json_path.stem)
+        if "mode" not in data:
+            raise ValueError("missing required 'mode' field")
         mode = convert_mode(data["mode"])
         frames = data.get("frames", [])
-
-        # Allow empty frames for static (will write zeroed landmarks)
-        if not frames and mode == GESTURE_MODE_DYNAMIC:
-            return (json_path.name, None, False,
-                    "Dynamic template has no frames")
 
         blob = build_gst(name, mode, frames)
 
