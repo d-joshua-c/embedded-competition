@@ -15,7 +15,7 @@ static float _norm(const float *v, int n) {
     return sqrtf(s);
 }
 
-float cosine_similarity(const float *a, const float *b, int n) {
+static float cosine_similarity(const float *a, const float *b, int n) {
     float denom = _norm(a, n) * _norm(b, n);
     if (denom < 1e-9f) return 0.0f;
     return _dot(a, b, n) / denom;
@@ -74,7 +74,7 @@ static void _cap_sequence(float *seq, int *len, int max_len, int dim) {
     if (n <= max_len) return;
     float step = (float)n / (float)max_len;
     for (int i = 0; i < max_len; i++) {
-        int src = (int)(i * step);
+        int src = (int)((float)i * step);
         for (int d = 0; d < dim; d++) {
             seq[i * dim + d] = seq[src * dim + d];
         }
@@ -104,15 +104,16 @@ int static_recognizer_add_template(StaticRecognizer *r, const char *name, const 
 const char *static_recognizer_recognize(StaticRecognizer *r, const GestureFrame frame) {
     GestureFrame norm;
     if (gesture_normalize_frame(frame, norm) != 0) return NULL;
-    float flat[42];
+    float flat[GESTURE_STATIC_DIM];
     for (int i = 0; i < GESTURE_LANDMARK_COUNT; i++) {
         flat[i * 2 + 0] = norm[i].x;
         flat[i * 2 + 1] = norm[i].y;
     }
+    if (r->count == 0) return NULL;
     const char *best = NULL;
     float best_score = r->threshold;
     for (int i = 0; i < r->count; i++) {
-        float score = cosine_similarity(flat, r->templates[i].vector, 42);
+        float score = cosine_similarity(flat, r->templates[i].vector, GESTURE_STATIC_DIM);
         if (score > best_score) {
             best_score = score;
             best = r->templates[i].name;
@@ -126,6 +127,8 @@ void static_recognizer_clear(StaticRecognizer *r) { r->count = 0; }
 void dynamic_recognizer_init(DynamicRecognizer *r, float threshold, int max_frames) {
     r->count = 0;
     r->threshold = threshold;
+    if (max_frames < 1) max_frames = 1;
+    if (max_frames > GESTURE_MAX_TEMPLATE_FRAMES) max_frames = GESTURE_MAX_TEMPLATE_FRAMES;
     r->max_frames = max_frames;
     r->keypoints[0] = 0; r->keypoints[1] = 4; r->keypoints[2] = 8;
     r->keypoints[3] = 12; r->keypoints[4] = 16;
@@ -134,6 +137,7 @@ void dynamic_recognizer_init(DynamicRecognizer *r, float threshold, int max_fram
 int dynamic_recognizer_add_template(DynamicRecognizer *r, const char *name,
                                     const GestureFrame *frames, int frame_count) {
     if (r->count >= GESTURE_MAX_TEMPLATES || frame_count < 2) return -1;
+    if (frame_count - 1 > GESTURE_MAX_TEMPLATE_FRAMES) return -1;
     DynamicTemplate *t = &r->templates[r->count++];
     strncpy(t->name, name, sizeof(t->name) - 1);
     t->name[sizeof(t->name) - 1] = '\0';
@@ -153,6 +157,8 @@ int dynamic_recognizer_add_template(DynamicRecognizer *r, const char *name,
 
 const char *dynamic_recognizer_recognize(DynamicRecognizer *r, const GestureFrame *frames, int frame_count) {
     if (frame_count < 2) return NULL;
+    if (r->count == 0) return NULL;
+    if (frame_count - 1 > GESTURE_MAX_TEMPLATE_FRAMES) return NULL;
     float vectors[GESTURE_MAX_TEMPLATE_FRAMES][GESTURE_DYNAMIC_DIM];
     _extract_motion_vectors(frames, frame_count, r->keypoints, GESTURE_DYNAMIC_KEYPOINTS,
                             (float *)vectors, GESTURE_DYNAMIC_DIM);
@@ -164,7 +170,7 @@ const char *dynamic_recognizer_recognize(DynamicRecognizer *r, const GestureFram
     for (int i = 0; i < r->count; i++) {
         DynamicTemplate *t = &r->templates[i];
         float dist = _dtw_distance((float *)vectors, len, (float *)t->vectors, t->frame_count, GESTURE_DYNAMIC_DIM);
-        float norm = dist / (len > t->frame_count ? len : t->frame_count);
+        float norm = dist / (float)(len > t->frame_count ? len : t->frame_count);
         if (norm < best_dist) {
             best_dist = norm;
             best = t->name;

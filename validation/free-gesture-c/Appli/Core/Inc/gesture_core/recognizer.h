@@ -2,16 +2,16 @@
 #define GESTURE_RECOGNIZER_H
 
 #include "gesture_core/types.h"
-#include <stdint.h>
 
 #define GESTURE_MAX_TEMPLATES 20
 #define GESTURE_MAX_TEMPLATE_FRAMES 60
 #define GESTURE_DYNAMIC_KEYPOINTS 5
 #define GESTURE_DYNAMIC_DIM (GESTURE_DYNAMIC_KEYPOINTS * 2)
+#define GESTURE_STATIC_DIM (GESTURE_LANDMARK_COUNT * 2)
 
 typedef struct {
     char name[64];
-    float vector[42];  /* 21 landmarks * 2 (x,y) */
+    float vector[GESTURE_STATIC_DIM];  /* 21 landmarks * 2 (x,y) */
 } StaticTemplate;
 
 typedef struct {
