@@ -110,9 +110,10 @@ int gesture_storage_load_templates(StaticRecognizer *sr, DynamicRecognizer *dr, 
 
 int gesture_storage_save_template(const char *path, const char *name, GestureMode mode,
                                   const GestureFrame *frames, int frame_count) {
-    /* C3: validate inputs */
+    /* Validate inputs and mode. */
     if (path == NULL || name == NULL || frames == NULL) return -1;
     if (frame_count <= 0 || frame_count > GESTURE_MAX_TEMPLATE_FRAMES) return -1;
+    if (mode != GESTURE_MODE_STATIC && mode != GESTURE_MODE_DYNAMIC) return -1;
 
     FIL f;
     FRESULT r = f_open(&f, path, FA_CREATE_ALWAYS | FA_WRITE);
@@ -121,7 +122,7 @@ int gesture_storage_save_template(const char *path, const char *name, GestureMod
     UINT bw;
     uint8_t version = GESTURE_VERSION;
     uint8_t name_len = (uint8_t)strlen(name);
-    /* C2: cap at 63 — StaticTemplate.name / DynamicTemplate.name is char[64] */
+    /* Cap at 63 — StaticTemplate.name / DynamicTemplate.name is char[64]. */
     if (name_len > 63) name_len = 63;
     uint8_t mode_byte = (uint8_t)mode;
     uint32_t fc = (uint32_t)frame_count;
