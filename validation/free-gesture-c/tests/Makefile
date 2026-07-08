@@ -1,0 +1,20 @@
+CC = gcc
+CFLAGS = -Wall -Wextra -g -I../Appli/Core/Inc
+
+SRC = ../Appli/Core/Src
+
+.PHONY: all clean
+
+all: test_landmarks test_recognizer test_recorder
+
+test_landmarks: test_landmarks.c $(SRC)/landmarks.c
+	$(CC) $(CFLAGS) -o $@ test_landmarks.c $(SRC)/landmarks.c -lm
+
+test_recognizer: test_recognizer.c $(SRC)/landmarks.c $(SRC)/recognizer.c
+	$(CC) $(CFLAGS) -o $@ test_recognizer.c $(SRC)/landmarks.c $(SRC)/recognizer.c -lm
+
+test_recorder: test_recorder.c $(SRC)/recorder.c
+	$(CC) $(CFLAGS) -o $@ test_recorder.c $(SRC)/recorder.c -lm
+
+clean:
+	rm -f test_landmarks test_recognizer test_recorder
