@@ -172,6 +172,7 @@ void gesture_app_process_landmarks(const ld_point_t *ld_landmarks)
 {
     GestureFrame frame;
     int i, use_frames, idx;
+    uint32_t now;
 
     /* Build a GestureFrame from the 995 ld_point_t array.
      * Mirror x so the user's right hand maps to the screen right. */
@@ -217,7 +218,7 @@ void gesture_app_process_landmarks(const ld_point_t *ld_landmarks)
     s.dynamic_step_counter = 0;
 
     /* Rate-limit: respect cooldown between successive dynamic matches */
-    uint32_t now = HAL_GetTick();
+    now = HAL_GetTick();
     if (now - s.cooldown_ms < GESTURE_APP_DYNAMIC_COOLDOWN_MS)
     {
         return;
@@ -261,8 +262,6 @@ void gesture_app_poll_buttons(void)
     {
         /* Toggle STATIC / DYNAMIC */
         s.mode = gesture_recorder_toggle_mode(&s.recorder);
-        s.mode = (s.mode == GESTURE_MODE_STATIC) ? GESTURE_MODE_STATIC
-                                                  : GESTURE_MODE_DYNAMIC;
         gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
     }
 
@@ -270,8 +269,6 @@ void gesture_app_poll_buttons(void)
     {
         /* Toggle RECORD / RECOGNIZE */
         s.phase = gesture_recorder_toggle_phase(&s.recorder);
-        s.phase = (s.phase == GESTURE_PHASE_RECORD) ? GESTURE_PHASE_RECORD
-                                                     : GESTURE_PHASE_RECOGNIZE;
         gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
     }
 

@@ -94,7 +94,6 @@ typedef enum {
     FB_RECORD_P1_ON,   /* first pulse on */
     FB_RECORD_P1_OFF,  /* first pulse off */
     FB_RECORD_P2_ON,   /* second pulse on */
-    FB_RECORD_P2_OFF,  /* second pulse off */
     FB_ERROR
 } fb_state_t;
 
