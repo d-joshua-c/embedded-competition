@@ -251,6 +251,9 @@ void gesture_app_process_landmarks(const ld_point_t *ld_landmarks)
 void gesture_app_poll_buttons(void)
 {
     uint32_t events = 0;
+    int n;
+    char path[128];
+    char name[64];
 
     gesture_button_poll(&events);
     if (events == 0)
@@ -279,39 +282,39 @@ void gesture_app_poll_buttons(void)
             if (s.recorder.state == GESTURE_RECORDER_RECORDING)
             {
                 /* Stop recording and save to SD card */
-                int n = gesture_recorder_stop(&s.recorder, s.save_buf,
-                                              GESTURE_RECORDER_MAX_FRAMES);
+                n = gesture_recorder_stop(&s.recorder, s.save_buf,
+                                          GESTURE_RECORDER_MAX_FRAMES);
                 s.recording = 0;
                 if (n > 0)
                 {
-                    char path[128];
-                    char name[64];
                     if (find_next_template_name(path, sizeof(path),
                                                 name, sizeof(name)) == 0)
                     {
                         /* Check save return value so we don't report success
                          * on a failed write. */
                         if (gesture_storage_save_template(path, name,
-                                                          s.mode,
-                                                          s.save_buf, n) == 0)
+                                                           s.mode,
+                                                           s.save_buf, n) == 0)
                         {
                             /* Reload recognizers so new template is live */
                             gesture_storage_load_templates(&s.static_r,
                                                            &s.dynamic_r,
                                                            GESTURE_APP_TEMPLATE_DIR);
                             set_message("Saved %s", name);
+                            gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
                         }
                         else
                         {
                             set_message("Save failed");
+                            gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_ERROR);
                         }
                     }
                     else
                     {
                         set_message("Save failed");
+                        gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_ERROR);
                     }
                 }
-                gesture_ui_feedback_trigger(GESTURE_UI_FEEDBACK_OK);
             }
             else
             {

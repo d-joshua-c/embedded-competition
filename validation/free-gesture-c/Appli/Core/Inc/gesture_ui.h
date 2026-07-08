@@ -32,8 +32,16 @@ void gesture_ui_set_message(const char *msg);
 /** Store the recording frame count for the next redraw. */
 void gesture_ui_set_recording_count(int frames);
 
-/** Redraw the entire FG overlay and commit it to the display.
- *  Call once per frame from the display thread.
+/** Redraw the FG overlay text and commit to the display.
+ *
+ *  @note The caller MUST have already called app_lcd_draw_area_update()
+ *        and cleared the FG layer before calling this function.  The
+ *        redraw only paints text lines on top — it does NOT issue its
+ *        own update() or full Clear() so that existing overlay content
+ *        (e.g. the 995 skeleton / status output) is preserved.
+ *
+ *  Call once per frame from the display thread, AFTER the app has
+ *  finished drawing its own overlay content for the frame.
  */
 void gesture_ui_redraw(void);
 

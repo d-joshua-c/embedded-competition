@@ -151,22 +151,32 @@ void gesture_ui_set_recording_count(int frames)
 
 void gesture_ui_redraw(void)
 {
-    app_lcd_draw_area_update();
+    /* The caller has already done app_lcd_draw_area_update() and cleared the
+     * FG overlay.  We only draw our text lines on top.  Do NOT issue another
+     * update() or Clear() here — the 995 skeleton / status text is drawn into
+     * the same FG layer between our caller's update and this call.
+     */
 
-    /* Ensure transparent back color so clears/text never hide the camera feed. */
+    /* Ensure transparent back color so text rendering never hides the camera. */
     UTIL_LCD_SetBackColor(0x00000000);
 
-    /* Full transparent clear of the FG overlay; preserves camera BG. */
-    UTIL_LCD_Clear(0x00000000);
+    /* Clear only the line region we occupy so stale text doesn't linger.
+     * The remaining FG content (skeleton, bounding boxes, etc.) is preserved. */
+    {
+        int clear_h = LINE(UI_LINE_REC_COUNT + 1) - LINE(UI_LINE_MODE);
+        UTIL_LCD_FillRect(0, LINE(UI_LINE_MODE), LCD_FG_WIDTH, clear_h,
+                          0x00000000);
+    }
 
     /* Mode / phase / status line */
     const char *mode_str  = (ui_state.mode == GESTURE_MODE_STATIC)  ? "STATIC"  : "DYNAMIC";
     const char *phase_str = (ui_state.phase == GESTURE_PHASE_RECORD) ? "RECORD" : "RECOGNIZE";
     const char *rec_str   = ui_state.recording ? " [REC]" : "";
+    int pct;
 
     if (ui_state.label != NULL)
     {
-        int pct = (int)(ui_state.score * 100.0f);
+        pct = (int)(ui_state.score * 100.0f);
         if (pct < 0) pct = 0;
         if (pct > 100) pct = 100;
         UTIL_LCDEx_PrintfAtLine(UI_LINE_MODE, "%-4s | %-9s | %s (%d%%)%s",
