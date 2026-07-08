@@ -5,8 +5,14 @@
  *              (initialized by app_lcd_init()).  LED and buzzer GPIOs are
  *              driven directly via the ALIENTEK BSP macros.
  *
+ *              == Double-buffer design ==
+ *              Callers store state via gesture_ui_set_*() functions and call
+ *              gesture_ui_redraw() once per frame.  The redraw renders the
+ *              entire FG overlay into one buffer and commits once, preventing
+ *              flicker and crosstalk between status lines.
+ *
  * Hardware map:
- *   LCD       - LTDC layer 1 (FG, ARGB4444), 800×480, Font20
+ *   LCD       - LTDC layer 1 (FG, ARGB4444), 800x480, Font20
  *   LED0      - PG10, active-low (0 = ON, 1 = OFF)
  *   Buzzer    - PD3 , active-high (1 = ON, 0 = OFF)
  */
@@ -15,6 +21,7 @@
 #include "stm32_lcd.h"
 #include "stm32_lcd_ex.h"
 #include "app_lcd.h"           /* app_lcd_draw_area_update / commit */
+#include <string.h>            /* memset */
 
 /* ---------------------------------------------------------------------------
  * BSP GPIO helpers – we drive LED and buzzer directly here rather than
@@ -41,19 +48,36 @@
 /* ---------------------------------------------------------------------------
  * LCD layout constants
  * ---------------------------------------------------------------------------
- * The display is 800×480.  We draw on the FG overlay layer (layer 1) which
+ * The display is 800x480.  We draw on the FG overlay layer (layer 1) which
  * app_lcd_init() has already configured for UTIL_LCD with Font20.
  *
  * LINE(n) is a macro from stm32_lcd.h that computes pixel Y from line
  * number using the current font height (20 px for Font20).  COL(n)
  * is defined in stm32_lcd_ex.h and works the same way for the X axis.
  *
- * We reserve the first few lines for status and messages.
+ * We reserve the first few lines for status and messages.  Line 1 is
+ * intentionally left blank (breathing room below the top edge).
  */
 
 #define UI_LINE_MODE       0  /* Mode / phase / status           */
 #define UI_LINE_MESSAGE    2  /* One-shot status messages        */
 #define UI_LINE_REC_COUNT  3  /* Recording frame counter         */
+
+/* ---------------------------------------------------------------------------
+ * Static state – accumulated by setter calls, consumed by redraw.
+ * ---------------------------------------------------------------------------
+ * All fields are zero-initialised by gesture_ui_init().
+ */
+
+static struct {
+    GestureMode mode;
+    GesturePhase phase;
+    const char *label;
+    float score;
+    int recording;
+    const char *message;
+    int rec_count;
+} ui_state;
 
 /* ---------------------------------------------------------------------------
  * Helper: blocking delay (simple spin-loop for short intervals)
@@ -64,7 +88,7 @@
 
 static void _ui_delay_ms(uint32_t ms)
 {
-    /* Approximate: Cortex-M55 at 600 MHz → ~0.6 cycles/ns.
+    /* Approximate: Cortex-M55 at 600 MHz -> ~0.6 cycles/ns.
      * A tight NOP loop yields ~2 cycles/iteration, so 1 ms ≈ 300k iters.
      * This is a rough but adequate short-delay for feedback pulses. */
     for (uint32_t i = 0; i < (ms * 300000UL); i++)
@@ -75,15 +99,15 @@ static void _ui_delay_ms(uint32_t ms)
 
 /* ---------------------------------------------------------------------------
  * Public API
- *
- * All draw functions are wrapped in app_lcd_draw_area_update() /
- * app_lcd_draw_area_commit() to flush the D-cache and reload the LTDC,
- * ensuring the FG overlay is visible after every write.
  * ---------------------------------------------------------------------------
+ * The single redraw function renders all text into the FG overlay and
+ * commits once, avoiding flicker from multiple update/commit cycles.
  */
 
 void gesture_ui_init(void)
 {
+    memset(&ui_state, 0, sizeof(ui_state));
+
     app_lcd_draw_area_update();
 
     /* Set transparent back color so line clears don't hide the camera feed. */
@@ -100,55 +124,62 @@ void gesture_ui_init(void)
     app_lcd_draw_area_commit();
 }
 
-void gesture_ui_show_state(GestureMode mode, GesturePhase phase,
-                           const char *label, float score, int recording)
+void gesture_ui_set_state(GestureMode mode, GesturePhase phase,
+                          const char *label, float score, int recording)
+{
+    ui_state.mode = mode;
+    ui_state.phase = phase;
+    ui_state.label = label;
+    ui_state.score = score;
+    ui_state.recording = recording;
+}
+
+void gesture_ui_set_message(const char *msg)
+{
+    ui_state.message = msg;
+}
+
+void gesture_ui_set_recording_count(int frames)
+{
+    ui_state.rec_count = frames;
+}
+
+void gesture_ui_redraw(void)
 {
     app_lcd_draw_area_update();
 
-    const char *mode_str  = (mode == GESTURE_MODE_STATIC)  ? "STATIC"  : "DYNAMIC";
-    const char *phase_str = (phase == GESTURE_PHASE_RECORD) ? "RECORD" : "RECOGNIZE";
-    const char *rec_str   = recording ? " [REC]" : "";
+    /* Ensure transparent back color so clears/text never hide the camera feed. */
+    UTIL_LCD_SetBackColor(0x00000000);
 
-    if (label != NULL)      /* score is implicitly valid when label is non-NULL */
+    /* Full transparent clear of the FG overlay; preserves camera BG. */
+    UTIL_LCD_Clear(0x00000000);
+
+    /* Mode / phase / status line */
+    const char *mode_str  = (ui_state.mode == GESTURE_MODE_STATIC)  ? "STATIC"  : "DYNAMIC";
+    const char *phase_str = (ui_state.phase == GESTURE_PHASE_RECORD) ? "RECORD" : "RECOGNIZE";
+    const char *rec_str   = ui_state.recording ? " [REC]" : "";
+
+    if (ui_state.label != NULL)
     {
-        /* Matched: show label + score (clamped to 0–100%). */
-        int pct = (int)(score * 100.0f);
+        int pct = (int)(ui_state.score * 100.0f);
         if (pct < 0) pct = 0;
         if (pct > 100) pct = 100;
-        UTIL_LCD_ClearStringLine(UI_LINE_MODE);
         UTIL_LCDEx_PrintfAtLine(UI_LINE_MODE, "%-4s | %-9s | %s (%d%%)%s",
-                                mode_str, phase_str, label, pct, rec_str);
+                                mode_str, phase_str, ui_state.label, pct, rec_str);
     }
     else
     {
-        /* No match (label is NULL) */
-        UTIL_LCD_ClearStringLine(UI_LINE_MODE);
         UTIL_LCDEx_PrintfAtLine(UI_LINE_MODE, "%-4s | %-9s | ---%s",
                                 mode_str, phase_str, rec_str);
     }
 
-    app_lcd_draw_area_commit();
-}
+    /* Message line (if any) */
+    if (ui_state.message != NULL) {
+        UTIL_LCDEx_PrintfAtLine(UI_LINE_MESSAGE, "%s", ui_state.message);
+    }
 
-void gesture_ui_show_message(const char *msg)
-{
-    if (msg == NULL) return;
-
-    app_lcd_draw_area_update();
-
-    /* Clear the message line first, then print */
-    UTIL_LCD_ClearStringLine(UI_LINE_MESSAGE);
-    UTIL_LCDEx_PrintfAtLine(UI_LINE_MESSAGE, "%s", msg);
-
-    app_lcd_draw_area_commit();
-}
-
-void gesture_ui_show_recording_count(int frames)
-{
-    app_lcd_draw_area_update();
-
-    UTIL_LCD_ClearStringLine(UI_LINE_REC_COUNT);
-    UTIL_LCDEx_PrintfAtLine(UI_LINE_REC_COUNT, "Frames: %d", frames);
+    /* Recording frame count */
+    UTIL_LCDEx_PrintfAtLine(UI_LINE_REC_COUNT, "Frames: %d", ui_state.rec_count);
 
     app_lcd_draw_area_commit();
 }
